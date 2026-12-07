@@ -36,7 +36,7 @@ Pozvánka platí dvě hodiny od vytvoření místnosti. Po zahájení kola se mo
 
 1. Hostitel v lobby otevře **Nakreslit zónu** a klepne na mapu alespoň třikrát. Body vymezí vyplněnou oblast. Hranice se nesmějí křížit. Mapa používá podklady OpenStreetMap.
 2. Kolo může začít, jakmile se připojí aspoň dva hráči a všichni stisknou **Připravit GPS**. Aplikace vyžaduje přesnou polohu a povolená oznámení. V lobby potvrzuje připravený signál bez odeslání souřadnic.
-3. Hostitel v seznamu hráčů vybere jednoho lovce. Jen lovec dostává odhalení každých pět minut, pokud hostitel nenastaví jiný interval mezi dvěma a patnácti minutami. Minutu vidí pevný snímek poslední přibližné polohy štvanců. Štvanci nevidí polohu lovce.
+3. Hostitel v seznamu přiřadí každému hráči roli. Kolo potřebuje aspoň jednoho lovce a jednoho štvance. Každých pět minut dostanou lovci vibrační upozornění a na mapě po dobu jedné minuty uvidí pevný snímek poslední přibližné polohy štvanců z okamžiku odhalení. Hostitel může nastavit interval mezi dvěma a patnácti minutami. Štvanci polohu lovců nevidí.
 4. Chycení bez kontaktu potvrzuje chycený hráč. Dvě minuty nepřetržitých spolehlivých měření mimo zónu vedou k vyřazení a oznámení pro vyřazeného hráče. Kolo nemá časový limit. Skončí ukončením hostitelem nebo vyřazením lovce či posledního štvance.
 
 Sdílení v průběhu hry lze zastavit odchodem ze hry v aplikaci nebo v trvalém oznámení Androidu. Server krátce drží poslední přibližný bod štvance a snímek pro aktuální odhalení. Po výpadku se starý bod nepoužije k dalšímu odhalení a pravidelný úklid ho odstraní. Aplikace upozorňuje na konec kola, když má otevřené lobby nebo běží herní služba.

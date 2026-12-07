@@ -21,7 +21,7 @@
     <string name="save_profile">Uložit profil</string>
 
     <string name="rules_title">Jak hrát</string>
-    <string name="rules_text">Hostitel vymezí zónu body na mapě a pošle pozvánku. Hostitel vybere jednoho lovce. Ostatní hráči jsou štvanci. Hrajte pěšky, bez fyzického kontaktu a mimo nebezpečná nebo nepřístupná místa.\n\nPřed startem si všichni připraví GPS. Štvanci nevidí polohu lovce. Lovec dostane v nastavených intervalech snímek jejich poslední přibližné polohy. Snímek se po jedné minutě skryje.\n\nPo dvou minutách mimo zónu za spolehlivého signálu je hráč vyřazen a dostane oznámení. Kolo končí po vyřazení lovce nebo posledního štvance. Ukončit ho může i hostitel.</string>
+    <string name="rules_text">Hostitel vymezí zónu body na mapě, pošle pozvánku a rozdělí hráče na lovce a štvance. Hrajte pěšky, bez fyzického kontaktu a mimo nebezpečná nebo nepřístupná místa.\n\nPřed startem si všichni připraví GPS. Při každém odhalení dostanou lovci vibrační upozornění a snímek přibližné polohy štvanců z okamžiku odhalení. Body na mapě zůstanou na místě a po minutě zmizí. Štvanci polohu lovců nevidí.\n\nPo dvou minutách mimo zónu za spolehlivého signálu je hráč vyřazen a dostane oznámení. Kolo končí, když vypadne poslední štvanec nebo poslední lovec. Ukončit ho může i hostitel.</string>
     <string name="close_rules">Rozumím</string>
     <string name="feedback_title">Zpětná vazba</string>
     <string name="feedback_message">Co chceš popsat?</string>
@@ -44,12 +44,13 @@
     <string name="waiting_for_host">Čeká se, až hostitel spustí hru.</string>
     <string name="start_round">Spustit kolo</string>
     <string name="start_requirement">K zahájení potřebuješ uloženou zónu a alespoň dva hráče.</string>
+    <string name="teams_start_requirement">Před startem vyber aspoň jednoho lovce a jednoho štvance.</string>
     <string name="round_playing">Hra probíhá</string>
-    <string name="pulse_active">Odhalená poloha ze začátku intervalu</string>
+    <string name="pulse_active">Snímek polohy z okamžiku odhalení</string>
     <string name="round_finished">Kolo skončilo</string>
     <string name="round_finished_message">Výsledek najdeš v aplikaci.</string>
-    <string name="hunter_wins">Vyhrál lovec.</string>
-    <string name="round_cancelled">Hostitel kolo ukončil.</string>
+    <string name="hunter_wins">Vyhráli lovci.</string>
+    <string name="round_cancelled">Kolo bylo ukončeno.</string>
     <string name="confirm_caught">Potvrdit chycení</string>
     <string name="finish_round">Ukončit kolo</string>
     <string name="leave_lobby">Opustit místnost</string>
@@ -60,17 +61,18 @@
     <string name="notification_required">Pro sdílení polohy povol oznámení, aby šlo sdílení kdykoli zastavit.</string>
     <string name="location_channel">Sdílení herní polohy</string>
     <string name="round_channel">Upozornění z kola</string>
+    <string name="reveal_channel">Odhalení štvanců</string>
     <string name="location_notification_title">Manhunt sdílí tvoji polohu</string>
     <string name="location_explanation_short">Přibližná poloha se sdílí jen během kola.</string>
     <string name="location_unavailable">Polohu se nepodařilo získat. Zkontroluj oprávnění a zapnutí polohy v Androidu.</string>
     <string name="stop_location">Zastavit sdílení</string>
-    <string name="location_consent">Před startem aplikace ověří signál GPS. Během hry použije polohu ke kontrole hranic a lovci může ukázat přibližný snímek polohy štvance. Funguje i se zhasnutou obrazovkou. Sdílení zastavíš opuštěním hry.</string>
+    <string name="location_consent">Před startem aplikace ověří signál GPS. Během hry použije polohu ke kontrole hranic a lovcům může ukázat snímek přibližné polohy štvance. Funguje i se zhasnutou obrazovkou. Sdílení zastavíš opuštěním hry.</string>
     <string name="setup_title">Připrav si Manhunt</string>
     <string name="setup_description">Nastav přezdívku a oprávnění. Přezdívku uvidí hráči ve stejné místnosti.</string>
     <string name="setup_location">Přesná poloha</string>
     <string name="setup_gps_info">Poloha je potřeba ke kontrole hranic zóny. Sdílení spustíš až v herní místnosti.</string>
     <string name="setup_notices">Oznámení</string>
-    <string name="setup_notice_info">Lovec dostává upozornění na odhalení. Všichni dostanou zprávu po skončení hry.</string>
+    <string name="setup_notice_info">Lovci dostávají vibrační upozornění na odhalení. Po skončení hry dostanou zprávu všichni.</string>
     <string name="permission_granted">Povoleno</string>
     <string name="allow_gps">Povolit přesnou polohu</string>
     <string name="open_map">Pokračovat na mapu</string>
@@ -92,7 +94,7 @@
     <string name="reduce_interval">−</string>
     <string name="increase_interval">+</string>
     <string name="reveal_notification">Štvanci byli odhaleni</string>
-    <string name="reveal_notification_message">Na mapě je snímek jejich přibližné polohy na jednu minutu.</string>
+    <string name="reveal_notification_message">Snímek přibližné polohy štvanců je na mapě dostupný jednu minutu.</string>
     <string name="eliminated_outside">Byl(a) jsi vyřazen(a) za opuštění zóny.</string>
     <string name="eliminated">V tomto kole jsi vyřazen(a).</string>
     <string name="outside_countdown">Jsi mimo zónu. Na bezpečný návrat zbývá %1$d s.</string>
@@ -102,5 +104,6 @@
     <string name="map_location_unavailable">Telefon zatím nedodal polohu. Zkus to znovu venku.</string>
     <string name="map_location_permission">Povol aplikaci polohu. Tlačítkem můžeš otevřít nastavení.</string>
     <string name="choose_hunter">Zvolit lovcem</string>
+    <string name="choose_runner">Zvolit štvancem</string>
     <string name="outside_notification">Vyřazení mimo herní zónu</string>
 </resources>

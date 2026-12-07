@@ -108,6 +108,7 @@ internal fun RoundLobby(
             } catch (failure: RoundActionException) {
                 error = when (failure.reason) {
                     "not_ready" -> R.string.start_requirement
+                    "teams" -> R.string.teams_start_requirement
                     "gps" -> R.string.gps_start_requirement
                     "zone" -> R.string.zone_invalid
                     else -> R.string.action_unavailable
@@ -145,10 +146,10 @@ internal fun RoundLobby(
         }
     }
 
-    LaunchedEffect(game?.reveal, game?.revealMillis) {
+    LaunchedEffect(game?.isHunter, game?.reveal) {
         val id = game?.reveal
         val window = game?.revealMillis ?: 0L
-        visibleReveal = id?.takeIf { window > 0 }
+        visibleReveal = id?.takeIf { game?.isHunter == true && window > 0 }
         if (visibleReveal != null) {
             delay(window)
             visibleReveal = null
@@ -243,7 +244,8 @@ internal fun RoundLobby(
             val result = if (game.winner == "hunters") R.string.hunter_wins else R.string.round_cancelled
             Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
         } else if (game.playing) {
-            if (visibleReveal != null) {
+            val showSnapshot = game.isHunter && visibleReveal != null && visibleReveal == game.reveal
+            if (showSnapshot) {
                 Text(stringResource(R.string.pulse_active), color = MaterialTheme.colorScheme.primary)
             }
             if (me?.caught != null) Text(stringResource(
@@ -256,7 +258,8 @@ internal fun RoundLobby(
                 )
             }
             RoundMap(
-                zone = game.zone, players = if (visibleReveal != null) game.players else emptyList(),
+                zone = game.zone,
+                players = if (showSnapshot) game.players.filterNot { it.isHunter } else emptyList(),
                 onSelect = null, modifier = Modifier.height(420.dp)
             )
         }
@@ -281,11 +284,15 @@ internal fun RoundLobby(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                if (game.waiting && game.isHost && !player.isHunter) {
+                if (game.waiting && game.isHost) {
+                    val roleAction = if (player.isHunter) R.string.choose_runner else R.string.choose_hunter
                     TextButton(
-                        onClick = { act("hunter", JSONObject().put("player_id", player.id)) },
+                        onClick = {
+                            act("role", JSONObject().put("player_id", player.id)
+                                .put("role", if (player.isHunter) "runner" else "hunter"))
+                        },
                         enabled = !busy && player.id.isNotEmpty()
-                    ) { Text(stringResource(R.string.choose_hunter)) }
+                    ) { Text(stringResource(roleAction)) }
                 }
             }
         }
@@ -339,11 +346,13 @@ internal fun RoundLobby(
                 ) { Text(stringResource(R.string.increase_interval)) }
             }
             val groupReady = game.players.size >= 2 && game.players.all { it.ready }
+            val teamsReady = game.players.any { it.isHunter } && game.players.any { !it.isHunter }
             Button(
-                onClick = { act("start") }, enabled = !busy && game.zone.size >= 3 && groupReady,
+                onClick = { act("start") }, enabled = !busy && game.zone.size >= 3 && groupReady && teamsReady,
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.start_round)) }
             if (game.zone.isEmpty() || game.players.size < 2) Text(stringResource(R.string.start_requirement))
+            else if (!teamsReady) Text(stringResource(R.string.teams_start_requirement))
             else if (!groupReady) Text(stringResource(R.string.gps_start_requirement))
         } else if (game.waiting) {
             Text(stringResource(R.string.waiting_for_host))

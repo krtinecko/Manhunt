@@ -47,6 +47,8 @@ internal fun Context.hasPreciseGameLocation(): Boolean =
 internal object GameNotifications {
     const val sharingChannel = "game_location"
     private const val roundChannel = "game_round"
+    private const val revealChannel = "manhunt_reveal_vibration"
+    private val revealVibration = longArrayOf(0, 420, 160, 420)
 
     fun channels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -57,6 +59,11 @@ internal object GameNotifications {
         manager.createNotificationChannel(NotificationChannel(
             roundChannel, context.getString(R.string.round_channel), NotificationManager.IMPORTANCE_DEFAULT
         ))
+        manager.createNotificationChannel(NotificationChannel(
+            revealChannel, context.getString(R.string.reveal_channel), NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            vibrationPattern = revealVibration
+        })
     }
 
     fun canShowSharing(context: Context): Boolean {
@@ -70,6 +77,13 @@ internal object GameNotifications {
         event(context, R.string.outside_notification, R.string.eliminated_outside, "outside:$roomCode")
     }
 
+    fun reveal(context: Context, roomCode: String, reveal: String, remainingMillis: Long) {
+        event(
+            context, R.string.reveal_notification, R.string.reveal_notification_message,
+            "reveal:$roomCode:$reveal", revealTimeout = remainingMillis
+        )
+    }
+
     fun openGame(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 13,
         Intent(context, MainActivity::class.java)
@@ -78,21 +92,28 @@ internal object GameNotifications {
     )
 
     @SuppressLint("MissingPermission")
-    fun event(context: Context, title: Int, message: Int, eventKey: String? = null) {
+    fun event(
+        context: Context, title: Int, message: Int, eventKey: String? = null, revealTimeout: Long? = null
+    ) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         channels(context)
         val notificationId = eventKey?.hashCode() ?: title
-        manager.notify(notificationId, NotificationCompat.Builder(context, roundChannel)
+        val channel = if (revealTimeout != null) revealChannel else roundChannel
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(context.getString(title))
             .setContentText(context.getString(message))
             .setContentIntent(openGame(context))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .build())
+        if (revealTimeout != null) {
+            notification.setTimeoutAfter(revealTimeout)
+            if (Build.VERSION.SDK_INT < 26) notification.setVibrate(revealVibration)
+        }
+        manager.notify(notificationId, notification.build())
     }
 }
 
@@ -190,9 +211,7 @@ class GameLocationService : Service(), LocationListener {
                 val reveal = next.reveal
                 if (next.isHunter && next.revealMillis > 0 && reveal != null && reveal != lastReveal) {
                     lastReveal = reveal
-                    GameNotifications.event(
-                        this, R.string.reveal_notification, R.string.reveal_notification_message, reveal
-                    )
+                    GameNotifications.reveal(this, room.code, reveal, next.revealMillis)
                 }
             } catch (_: RoomNotFoundException) {
                 break
