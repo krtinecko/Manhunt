@@ -19,9 +19,9 @@
     <string name="profile_title">Profil hráče</string>
     <string name="nickname">Přezdívka (max. 20 znaků)</string>
     <string name="save_profile">Uložit profil</string>
-    <string name="dark_map">Tmavá mapa</string>
+
     <string name="rules_title">Jak hrát</string>
-    <string name="rules_text">Hostitel vymezí zónu body na mapě a pošle pozvánku. Hostitel je lovec, ostatní hráči jsou štvanci. Hrajte pěšky, bez fyzického kontaktu a mimo nebezpečná nebo nepřístupná místa.\n\nPřed startem si všichni připraví GPS. Štvanci nevidí polohu lovce. Lovec dostane v nastavených intervalech snímek jejich poslední přibližné polohy. Snímek se po jedné minutě skryje.\n\nHráč, který zůstane déle než dvě minuty mimo zónu a má spolehlivou GPS, je vyřazen. Hra končí, když hostitel kolo ukončí nebo když nezbývá žádný štvanec ve hře.</string>
+    <string name="rules_text">Hostitel vymezí zónu body na mapě a pošle pozvánku. Hostitel vybere jednoho lovce. Ostatní hráči jsou štvanci. Hrajte pěšky, bez fyzického kontaktu a mimo nebezpečná nebo nepřístupná místa.\n\nPřed startem si všichni připraví GPS. Štvanci nevidí polohu lovce. Lovec dostane v nastavených intervalech snímek jejich poslední přibližné polohy. Snímek se po jedné minutě skryje.\n\nPo dvou minutách mimo zónu za spolehlivého signálu je hráč vyřazen a dostane oznámení. Kolo končí po vyřazení lovce nebo posledního štvance. Ukončit ho může i hostitel.</string>
     <string name="close_rules">Rozumím</string>
     <string name="feedback_title">Zpětná vazba</string>
     <string name="feedback_message">Co chceš popsat?</string>
@@ -38,8 +38,8 @@
     <string name="player_line">%1$s · %2$s</string>
     <string name="player_caught_line">%1$s · %2$s (chycený)</string>
     <string name="round_map">Mapa herní zóny</string>
-    <string name="focus_map">Zaměřit mapu</string>
-    <string name="locating">Hledám polohu…</string>
+    <string name="focus_map">Moje poloha</string>
+
     <string name="save_zone">Uložit zónu</string>
     <string name="waiting_for_host">Čeká se, až hostitel spustí hru.</string>
     <string name="start_round">Spustit kolo</string>
@@ -99,4 +99,8 @@
     <string name="self_name">%1$s (ty)</string>
     <string name="player_outside_line">%1$s · %2$s (mimo zónu)</string>
     <string name="player_waiting_gps">%1$s · %2$s (čeká na GPS)</string>
+    <string name="map_location_unavailable">Telefon zatím nedodal polohu. Zkus to znovu venku.</string>
+    <string name="map_location_permission">Povol aplikaci polohu. Tlačítkem můžeš otevřít nastavení.</string>
+    <string name="choose_hunter">Zvolit lovcem</string>
+    <string name="outside_notification">Vyřazení mimo herní zónu</string>
 </resources>

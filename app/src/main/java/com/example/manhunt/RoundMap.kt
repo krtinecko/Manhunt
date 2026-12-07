@@ -1,16 +1,36 @@
 package com.example.manhunt
 
-import android.annotation.SuppressLint
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color
-import android.location.LocationManager
+import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.provider.Settings
 import android.view.MotionEvent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -20,23 +40,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.location.LocationManagerCompat
-import androidx.core.os.CancellationSignal
 import androidx.core.view.doOnLayout
 import java.io.File
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
 
 private fun MapPoint.geoPoint() = GeoPoint(latitude, longitude)
 
@@ -44,16 +62,21 @@ private fun MapPoint.geoPoint() = GeoPoint(latitude, longitude)
 internal fun RoundMap(
     zone: List<MapPoint>,
     players: List<RoundPlayer>,
-    focus: MapPoint?,
-    darkTiles: Boolean,
     onSelect: ((MapPoint) -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    centerInitially: Boolean = false
 ) {
     val context = LocalContext.current
-    val hunterLabel = stringResource(R.string.hunter)
-    val runnerLabel = stringResource(R.string.runner)
+    val scope = rememberCoroutineScope()
     val mapLabel = stringResource(R.string.round_map)
+    val locateLabel = stringResource(R.string.focus_map)
     val currentSelect = rememberUpdatedState(onSelect)
+    val zoneIsEmpty = rememberUpdatedState(zone.isEmpty())
+    var currentFix by remember { mutableStateOf<Location?>(null) }
+    var recenter by remember { mutableIntStateOf(0) }
+    var locating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val manager = remember(context) { context.getSystemService(android.location.LocationManager::class.java) }
     val map = remember(context) {
         Configuration.getInstance().apply {
             userAgentValue = "Manhunt Android (https://github.com/krtinecko/Manhunt)"
@@ -64,6 +87,7 @@ internal fun RoundMap(
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 4.0
             maxZoomLevel = 19.0
             controller.setZoom(if (zone.isEmpty()) 9.0 else 16.0)
@@ -75,6 +99,37 @@ internal fun RoundMap(
                 }
                 false
             }
+        }
+    }
+
+    fun locate() {
+        if (locating) return
+        scope.launch {
+            locating = true
+            error = null
+            try {
+                val fix = context.requestLocation(15_000, 3_000f) ?: context.recentLocation(90_000, 3_000f)
+                if (fix == null) error = R.string.map_location_unavailable
+                else {
+                    currentFix = fix
+                    recenter++
+                }
+            } finally {
+                locating = false
+            }
+        }
+    }
+
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (LocationManagerCompat.isLocationEnabled(manager) && context.hasGameLocationPermission()) locate()
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (!context.hasGameLocationPermission()) {
+            error = R.string.map_location_permission
+        } else if (LocationManagerCompat.isLocationEnabled(manager)) {
+            locate()
+        } else {
+            settings.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
     }
 
@@ -91,15 +146,26 @@ internal fun RoundMap(
         }
     }
 
-    LaunchedEffect(focus, map) {
-        if (focus != null) {
-            map.controller.setZoom(maxOf(map.zoomLevelDouble, 16.0))
-            map.controller.setCenter(focus.geoPoint())
+    LaunchedEffect(centerInitially) {
+        if (centerInitially && context.hasGameLocationPermission()) {
+            val fix = context.requestLocation(6_000, 3_000f)
+            if (fix != null && zoneIsEmpty.value && recenter == 0) {
+                currentFix = fix
+                recenter++
+            }
         }
     }
 
-    val attribution = remember(context, darkTiles) {
-        CopyrightOverlay(context).apply { setTextColor(if (darkTiles) Color.WHITE else Color.BLACK) }
+    LaunchedEffect(recenter, map) {
+        currentFix?.let { fix ->
+            val zoom = if (fix.accuracy <= 120f) 17.0 else 14.0
+            map.controller.setZoom(zoom)
+            map.controller.setCenter(GeoPoint(fix.latitude, fix.longitude))
+        }
+    }
+
+    val attribution = remember(context) {
+        CopyrightOverlay(context).apply { setTextColor(Color.BLACK) }
     }
     val editor = remember {
         MapEventsOverlay(object : MapEventsReceiver {
@@ -112,78 +178,98 @@ internal fun RoundMap(
         })
     }
 
-    AndroidView(
-        factory = { map },
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .semantics { contentDescription = mapLabel },
-        update = {
-            map.overlayManager.tilesOverlay.setColorFilter(if (darkTiles) TilesOverlay.INVERT_COLORS else null)
-            map.overlays.clear()
-            map.overlays.add(editor)
-            if (zone.size >= 3) {
-                val polygon = Polygon(map).apply {
-                    points = zone.map(MapPoint::geoPoint)
-                    fillPaint.color = Color.argb(65, 237, 177, 52)
-                    outlinePaint.color = Color.rgb(141, 91, 4)
-                    outlinePaint.strokeWidth = 4f
-                    infoWindow = null
-                    setOnClickListener { _, _, _ -> false }
-                }
-                map.overlays.add(polygon)
-            } else if (zone.size == 2) {
-                map.overlays.add(Polyline(map).apply {
-                    setPoints(zone.map(MapPoint::geoPoint))
-                    outlinePaint.color = Color.rgb(141, 91, 4)
-                    outlinePaint.strokeWidth = 5f
-                    infoWindow = null
-                    setOnClickListener { _, _, _ -> false }
-                })
-            }
-            if (onSelect != null) {
-                zone.forEach { point ->
-                    map.overlays.add(Marker(map).apply {
-                        position = point.geoPoint()
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                        setOnMarkerClickListener { _, _ -> true }
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+        AndroidView(
+            factory = { map },
+            modifier = Modifier.matchParentSize().semantics { contentDescription = mapLabel },
+            update = {
+                map.overlays.clear()
+                map.overlays.add(editor)
+                if (zone.size >= 3) {
+                    map.overlays.add(Polygon(map).apply {
+                        points = zone.map(MapPoint::geoPoint)
+                        fillPaint.color = Color.argb(48, 34, 118, 236)
+                        outlinePaint.color = Color.rgb(27, 98, 202)
+                        outlinePaint.strokeWidth = 5f
+                        infoWindow = null
+                        setOnClickListener { _, _, _ -> false }
+                    })
+                } else if (zone.size == 2) {
+                    map.overlays.add(Polyline(map).apply {
+                        setPoints(zone.map(MapPoint::geoPoint))
+                        outlinePaint.color = Color.rgb(27, 98, 202)
+                        outlinePaint.strokeWidth = 5f
+                        infoWindow = null
+                        setOnClickListener { _, _, _ -> false }
                     })
                 }
-            }
-            players.forEach { player ->
-                val location = player.point ?: return@forEach
-                val marker = Marker(map).apply {
-                    position = location.geoPoint()
-                    title = player.nickname.ifBlank { if (player.isHost) hunterLabel else runnerLabel }
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                val density = context.resources.displayMetrics.density
+                if (onSelect != null) {
+                    zone.forEach { point -> map.overlays.add(map.dot(point.geoPoint(), 15f * density)) }
                 }
-                map.overlays.add(marker)
+                players.forEach { player ->
+                    val location = player.point ?: return@forEach
+                    map.overlays.add(map.dot(location.geoPoint(), 18f * density, player.nickname))
+                }
+                currentFix?.let { fix ->
+                    val location = GeoPoint(fix.latitude, fix.longitude)
+                    if (fix.accuracy > 0) map.overlays.add(Polygon(map).apply {
+                        points = Polygon.pointsAsCircle(location, fix.accuracy.toDouble())
+                        fillPaint.color = Color.argb(35, 38, 127, 239)
+                        outlinePaint.color = Color.TRANSPARENT
+                        setOnClickListener { _, _, _ -> false }
+                    })
+                    map.overlays.add(map.dot(location, 21f * density))
+                }
+                map.overlays.add(attribution)
+                map.invalidate()
             }
-            map.overlays.add(attribution)
-            map.invalidate()
-        }
-    )
-}
-
-@SuppressLint("MissingPermission")
-internal suspend fun currentMapPoint(context: android.content.Context): MapPoint? {
-    if (!context.hasGameLocationPermission()) return null
-    val manager = context.getSystemService(LocationManager::class.java)
-    val fine = androidx.core.content.ContextCompat.checkSelfPermission(
-        context, android.Manifest.permission.ACCESS_FINE_LOCATION
-    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull {
-        manager.isProviderEnabled(it) && (it != LocationManager.GPS_PROVIDER || fine)
-    } ?: return null
-    return try {
-        suspendCancellableCoroutine { continuation ->
-            val signal = CancellationSignal()
-            continuation.invokeOnCancellation { signal.cancel() }
-            LocationManagerCompat.getCurrentLocation(
-                manager, provider, signal, androidx.core.content.ContextCompat.getMainExecutor(context)
-            ) { location ->
-                continuation.resume(location?.let { MapPoint(it.latitude, it.longitude) })
+        )
+        FilledTonalIconButton(
+            onClick = {
+                if (!context.hasGameLocationPermission()) {
+                    if (error == R.string.map_location_permission) settings.launch(applicationSettings(context))
+                    else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                } else if (!LocationManagerCompat.isLocationEnabled(manager)) {
+                    settings.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                } else locate()
+            },
+            enabled = !locating,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 26.dp)
+                .size(48.dp).semantics { contentDescription = locateLabel }
+        ) {
+            val ink = MaterialTheme.colorScheme.onSecondaryContainer
+            if (locating) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Canvas(Modifier.size(24.dp)) {
+                drawCircle(ink, radius = size.minDimension * .34f, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                drawCircle(ink, radius = size.minDimension * .13f)
+                listOf(
+                    androidx.compose.ui.geometry.Offset(center.x, 0f),
+                    androidx.compose.ui.geometry.Offset(center.x, size.height),
+                    androidx.compose.ui.geometry.Offset(0f, center.y),
+                    androidx.compose.ui.geometry.Offset(size.width, center.y)
+                ).forEach { end -> drawLine(ink, center + (end - center) * .68f, end, 2.dp.toPx()) }
             }
         }
-    } catch (_: SecurityException) {
-        null
+        error?.let { message ->
+            Surface(
+                modifier = Modifier.align(Alignment.TopCenter).padding(10.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) { Text(stringResource(message), modifier = Modifier.padding(10.dp)) }
+        }
     }
 }
+
+private fun MapView.dot(point: GeoPoint, size: Float, label: String? = null): Marker =
+    Marker(this).apply {
+        position = point
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        icon = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.rgb(38, 127, 239))
+            setStroke((size * .14f).toInt().coerceAtLeast(1), Color.WHITE)
+            setSize(size.toInt(), size.toInt())
+        }
+        if (label != null) title = label
+        else setOnMarkerClickListener { _, _ -> false }
+    }

@@ -13,9 +13,10 @@ internal data class MapPoint(val latitude: Double, val longitude: Double) {
 internal fun List<MapPoint>.toJson(): JSONArray = JSONArray(map(MapPoint::toJson))
 
 internal data class RoundPlayer(
+    val id: String,
     val nickname: String,
     val isMe: Boolean,
-    val isHost: Boolean,
+    val isHunter: Boolean,
     val caught: String?,
     val ready: Boolean,
     val point: MapPoint?
@@ -23,6 +24,7 @@ internal data class RoundPlayer(
 
 internal data class RoundState(
     val isHost: Boolean,
+    val isHunter: Boolean,
     val status: String,
     val winner: String,
     val intervalMinutes: Int,
@@ -42,6 +44,7 @@ internal data class RoundState(
             val vertices = json.optJSONArray("zone")
             return RoundState(
                 isHost = json.optBoolean("host"),
+                isHunter = json.optBoolean("hunter"),
                 status = json.optString("status"),
                 winner = json.optString("winner"),
                 intervalMinutes = json.optInt("interval", 5),
@@ -52,9 +55,10 @@ internal data class RoundState(
                 players = List(players.length()) { index ->
                     val player = players.optJSONObject(index) ?: throw IOException("Invalid player")
                     RoundPlayer(
+                        id = player.optString("id"),
                         nickname = player.optString("name"),
                         isMe = player.optBoolean("me"),
-                        isHost = player.optBoolean("host"),
+                        isHunter = player.optBoolean("hunter"),
                         caught = if (player.isNull("caught")) null else player.optString("caught"),
                         ready = player.optBoolean("ready"),
                         point = player.point()

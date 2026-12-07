@@ -41,13 +41,11 @@ import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 @Composable
 internal fun RoundLobby(
     session: RoomSession,
-    darkMap: Boolean,
     modifier: Modifier,
     onExit: () -> Unit,
     invitation: @Composable () -> Unit
@@ -68,11 +66,15 @@ internal fun RoundLobby(
     var visibleReveal by remember(session) { mutableStateOf<String?>(null) }
     val sharing by GameLocationService.sharing.collectAsState()
     val game = state
-    val isSharing = sharing.code == session.code
+    val isSharing = sharing.code == session.code && sharing.running
 
     fun update(next: RoundState) {
         val previous = state
         state = next
+        if (next.players.any { it.isMe && it.caught == "outside" } &&
+            previous?.players?.none { it.isMe && it.caught == "outside" } == true) {
+            GameNotifications.outsideElimination(context, session.code)
+        }
         if (next.ended) {
             GameLocationService.stop(context, session.code)
             if (previous != null && !previous.ended) {
@@ -201,7 +203,6 @@ internal fun RoundLobby(
     if (editing && game?.waiting == true) {
         ZoneEditor(
             startingZone = game.zone,
-            darkMap = darkMap,
             busy = busy,
             error = error,
             modifier = modifier,
@@ -256,13 +257,13 @@ internal fun RoundLobby(
             }
             RoundMap(
                 zone = game.zone, players = if (visibleReveal != null) game.players else emptyList(),
-                focus = null, darkTiles = darkMap, onSelect = null, modifier = Modifier.height(420.dp)
+                onSelect = null, modifier = Modifier.height(420.dp)
             )
         }
 
         Text(stringResource(R.string.players_count, game.players.size), style = MaterialTheme.typography.titleLarge)
         game.players.forEach { player ->
-            val role = stringResource(if (player.isHost) R.string.hunter else R.string.runner)
+            val role = stringResource(if (player.isHunter) R.string.hunter else R.string.runner)
             val name = if (player.isMe) stringResource(R.string.self_name, player.nickname) else player.nickname
             val caption = when {
                 player.caught == "outside" -> R.string.player_outside_line
@@ -270,7 +271,23 @@ internal fun RoundLobby(
                 game.waiting && !player.ready -> R.string.player_waiting_gps
                 else -> R.string.player_line
             }
-            Text(stringResource(caption, name, role), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    stringResource(caption, name, role),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (game.waiting && game.isHost && !player.isHunter) {
+                    TextButton(
+                        onClick = { act("hunter", JSONObject().put("player_id", player.id)) },
+                        enabled = !busy && player.id.isNotEmpty()
+                    ) { Text(stringResource(R.string.choose_hunter)) }
+                }
+            }
         }
         if (game.waiting) {
             OutlinedButton(onClick = { inviteOpen = !inviteOpen }, modifier = Modifier.fillMaxWidth()) {
@@ -332,10 +349,15 @@ internal fun RoundLobby(
             Text(stringResource(R.string.waiting_for_host))
         }
 
-        if (game.playing && (game.isHost || me?.caught == null)) {
+        if (game.playing && !game.isHunter && me?.caught == null) {
             TextButton(
-                onClick = { confirm = if (game.isHost) "finish" else "caught" }, enabled = !busy
-            ) { Text(stringResource(if (game.isHost) R.string.finish_round else R.string.confirm_caught)) }
+                onClick = { confirm = "caught" }, enabled = !busy
+            ) { Text(stringResource(R.string.confirm_caught)) }
+        }
+        if (game.playing && game.isHost) {
+            TextButton(onClick = { confirm = "finish" }, enabled = !busy) {
+                Text(stringResource(R.string.finish_round))
+            }
         }
         TextButton(
             onClick = { if (game.ended) onExit() else confirm = "leave" }, enabled = !busy
@@ -383,25 +405,16 @@ internal fun RoundLobby(
 @Composable
 private fun ZoneEditor(
     startingZone: List<MapPoint>,
-    darkMap: Boolean,
     busy: Boolean,
     error: Int?,
     modifier: Modifier,
     onCancel: () -> Unit,
     onSave: (List<MapPoint>) -> Unit
 ) {
-    val context = LocalContext.current
     var flattened by rememberSaveable {
         mutableStateOf(startingZone.flatMap { listOf(it.latitude, it.longitude) }.toDoubleArray())
     }
     val points = flattened.asList().chunked(2).map { MapPoint(it[0], it[1]) }
-    var focus by remember { mutableStateOf<MapPoint?>(null) }
-    LaunchedEffect(Unit) {
-        if (startingZone.isEmpty() && context.hasGameLocationPermission()) {
-            val point = withTimeoutOrNull(5_000) { currentMapPoint(context) }
-            if (flattened.isEmpty()) focus = point
-        }
-    }
     Column(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -410,11 +423,12 @@ private fun ZoneEditor(
         Text(stringResource(R.string.polygon_hint, points.size))
         error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
         RoundMap(
-            zone = points, players = emptyList(), focus = focus, darkTiles = darkMap,
+            zone = points, players = emptyList(),
             onSelect = if (!busy && points.size < 40) { point ->
                 flattened += doubleArrayOf(point.latitude, point.longitude)
             } else null,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            centerInitially = true
         )
         Row(
             modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween

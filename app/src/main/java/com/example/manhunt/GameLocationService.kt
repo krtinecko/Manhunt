@@ -18,13 +18,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +64,10 @@ internal object GameNotifications {
         return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < 26 || context.getSystemService(NotificationManager::class.java)
                 .getNotificationChannel(sharingChannel)?.importance != NotificationManager.IMPORTANCE_NONE)
+    }
+
+    fun outsideElimination(context: Context, roomCode: String) {
+        event(context, R.string.outside_notification, R.string.eliminated_outside, "outside:$roomCode")
     }
 
     fun openGame(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -145,7 +147,7 @@ class GameLocationService : Service(), LocationListener {
 
         session = room
         shareId = id
-        status.value = SharingStatus(code)
+        status.value = SharingStatus(code, running = true)
         job.launch { runTracking(room, id) }
         return START_NOT_STICKY
     }
@@ -160,16 +162,15 @@ class GameLocationService : Service(), LocationListener {
                     current = room.state("prepare", JSONObject().put("id", id))
                     registered = true
                 }
-                val fix = lastFix?.takeIf {
-                    it.accuracy in 0f..80f && SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos <=
-                        TimeUnit.SECONDS.toNanos(16)
-                }
+                val fix = lastFix?.takeIf { it.isUsable(16_000, 120f) }
+                    ?: requestLocation(2_000, 120f)?.takeIf { it.isUsable(16_000, 120f) }
                 val data = JSONObject().put("id", id)
                 if (fix != null) {
                     data.put("accuracy", fix.accuracy.toDouble())
+                    data.put("age_ms", fix.ageMillis().coerceIn(0, 16_000))
                     if (current?.playing == true) {
-                        data.put("lat", round(fix.latitude * 10_000) / 10_000)
-                        data.put("lon", round(fix.longitude * 10_000) / 10_000)
+                        data.put("lat", round(fix.latitude * 100_000) / 100_000)
+                        data.put("lon", round(fix.longitude * 100_000) / 100_000)
                     }
                 }
                 val next = room.state("tick", data)
@@ -178,14 +179,16 @@ class GameLocationService : Service(), LocationListener {
                     notificationPlaying = next.playing
                     getSystemService(NotificationManager::class.java).notify(23, sharingNotification(next.playing))
                 }
-                status.value = SharingStatus(room.code)
+                status.value = SharingStatus(room.code, running = true)
+                val caught = next.players.firstOrNull { it.isMe }?.caught
+                if (caught == "outside") GameNotifications.outsideElimination(this, room.code)
                 if (next.ended) {
                     GameNotifications.event(this, R.string.round_finished, R.string.round_finished_message)
                     break
                 }
-                if (next.players.any { it.isMe && it.caught != null }) break
+                if (caught != null) break
                 val reveal = next.reveal
-                if (next.isHost && next.revealMillis > 0 && reveal != null && reveal != lastReveal) {
+                if (next.isHunter && next.revealMillis > 0 && reveal != null && reveal != lastReveal) {
                     lastReveal = reveal
                     GameNotifications.event(
                         this, R.string.reveal_notification, R.string.reveal_notification_message, reveal
@@ -196,7 +199,7 @@ class GameLocationService : Service(), LocationListener {
             } catch (_: RoundActionException) {
                 break
             } catch (_: IOException) {
-                status.value = SharingStatus(room.code, R.string.room_network_error)
+                status.value = SharingStatus(room.code, R.string.room_network_error, running = true)
             }
             delay(5_000)
         }
@@ -205,19 +208,22 @@ class GameLocationService : Service(), LocationListener {
 
     @SuppressLint("MissingPermission")
     private fun listenForLocation(): Boolean {
-        val providers = manager.getProviders(true).filter {
-            it == LocationManager.NETWORK_PROVIDER || it == LocationManager.GPS_PROVIDER
+        val listening = activeLocationProviders(manager).mapNotNull { provider ->
+            try {
+                manager.requestLocationUpdates(provider, 4_000L, 0f, this, Looper.getMainLooper())
+                provider
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         }
-        providers.forEach {
-            manager.requestLocationUpdates(it, 4_000L, 0f, this, Looper.getMainLooper())
-        }
-        return providers.isNotEmpty()
+        lastFix = recentLocation(12_000, 120f)
+        return listening.isNotEmpty()
     }
 
     override fun onLocationChanged(location: Location) {
         val previous = lastFix
-        if (previous == null || location.accuracy <= previous.accuracy ||
-            location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos > TimeUnit.SECONDS.toNanos(8)) {
+        if (location.isUsable(16_000, 120f) &&
+            (previous == null || location.elapsedRealtimeNanos > previous.elapsedRealtimeNanos)) {
             lastFix = location
         }
     }
@@ -226,7 +232,7 @@ class GameLocationService : Service(), LocationListener {
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     override fun onProviderEnabled(provider: String) = Unit
     override fun onProviderDisabled(provider: String) {
-        if (manager.getProviders(true).none { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }) {
+        if (activeLocationProviders(manager).isEmpty()) {
             stopSelf()
         }
     }
@@ -265,11 +271,12 @@ class GameLocationService : Service(), LocationListener {
                 }
             }
         }
-        if (status.value.code == room?.code || status.value.error == null) status.value = SharingStatus()
+        if (status.value.error == null) status.value = SharingStatus()
+        else status.value = status.value.copy(running = false)
         super.onDestroy()
     }
 
-    internal data class SharingStatus(val code: String? = null, val error: Int? = null)
+    internal data class SharingStatus(val code: String? = null, val error: Int? = null, val running: Boolean = false)
 
     companion object {
         private const val stopAction = "com.example.manhunt.STOP_SHARING"

@@ -24,11 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +52,6 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
@@ -68,23 +65,15 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
     }
     val profile = remember(context) { context.getSharedPreferences("manhunt_profile", 0) }
     var nickname by remember { mutableStateOf(profile.getString("nickname", "").orEmpty()) }
-    var darkMap by remember { mutableStateOf(profile.getBoolean("dark_map", false)) }
     var homeDialog by rememberSaveable { mutableStateOf<String?>(null) }
     var roomCode by rememberSaveable { mutableStateOf(sessionStore.getString("room", null)) }
     var setupDone by rememberSaveable { mutableStateOf(profile.getBoolean("setup_v2", false)) }
-    var focus by remember { mutableStateOf<MapPoint?>(null) }
-    var locating by remember { mutableStateOf(false) }
     var showJoin by rememberSaveable { mutableStateOf(false) }
     var enteredCode by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val code = roomCode
     val scanPrompt = stringResource(R.string.scan_room_code)
-    LaunchedEffect(setupDone, code) {
-        if (setupDone && code == null && focus == null && context.hasGameLocationPermission()) {
-            focus = withTimeoutOrNull(5_000) { currentMapPoint(context) }
-        }
-    }
     val camera = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { captured ->
             val candidate = normalizeRoomCode(captured)
@@ -94,21 +83,6 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
             } else {
                 error = R.string.room_invalid_qr
             }
-        }
-    }
-
-    fun focusHomeMap() {
-        if (locating) return
-        if (!context.hasGameLocationPermission()) {
-            context.startActivity(applicationSettings(context))
-            return
-        }
-        scope.launch {
-            locating = true
-            val point = withTimeoutOrNull(7_000) { currentMapPoint(context) }
-            locating = false
-            if (point == null) error = R.string.location_unavailable
-            else focus = point
         }
     }
 
@@ -170,8 +144,8 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
                 }
             }
             RoundMap(
-                zone = emptyList(), players = emptyList(), focus = focus, darkTiles = darkMap,
-                onSelect = null, modifier = Modifier.weight(1f)
+                zone = emptyList(), players = emptyList(), onSelect = null,
+                modifier = Modifier.weight(1f), centerInitially = true
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -180,9 +154,6 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
             ) {
                 TextButton(onClick = { homeDialog = "rules" }) { Text(stringResource(R.string.rules_title)) }
                 TextButton(onClick = { homeDialog = "feedback" }) { Text(stringResource(R.string.feedback_title)) }
-                TextButton(onClick = ::focusHomeMap, enabled = !locating) {
-                    Text(stringResource(if (locating) R.string.locating else R.string.focus_map))
-                }
             }
             Button(
                 onClick = { openRoom { GameRooms.create(playerToken, nickname) } },
@@ -203,7 +174,7 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
         }
     } else {
         RoundLobby(
-            RoomSession(code, playerToken), darkMap, modifier,
+            RoomSession(code, playerToken), modifier,
             onExit = {
                 sessionStore.edit { remove("room") }
                 roomCode = null
@@ -270,7 +241,6 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
 
     homeDialog?.let { page ->
         var draft by rememberSaveable(page) { mutableStateOf(if (page == "profile") nickname else "") }
-        var draftDarkMap by rememberSaveable(page) { mutableStateOf(darkMap) }
         val title = when (page) {
             "profile" -> R.string.profile_title
             "feedback" -> R.string.feedback_title
@@ -290,16 +260,6 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
                             singleLine = page == "profile",
                             label = { Text(stringResource(if (page == "profile") R.string.nickname else R.string.feedback_message)) }
                         )
-                        if (page == "profile") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(stringResource(R.string.dark_map))
-                                Switch(checked = draftDarkMap, onCheckedChange = { draftDarkMap = it })
-                            }
-                        }
                     }
                 }
             },
@@ -308,11 +268,7 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
                     onClick = {
                         if (page == "profile") {
                             nickname = draft.trim().filterNot(Char::isISOControl)
-                            darkMap = draftDarkMap
-                            profile.edit {
-                                putString("nickname", nickname)
-                                putBoolean("dark_map", darkMap)
-                            }
+                            profile.edit { putString("nickname", nickname) }
                         } else if (page == "feedback") {
                             val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(Intent.EXTRA_TEXT, draft.trim())
