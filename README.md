@@ -22,4 +22,6 @@ Skript používá JDK z Android Studia ve výchozí instalační složce Windows
 
 ## Supabase
 
-Android aplikaci lze sestavit a spustit samostatně. Pro multiplayer bude Manhunt potřebovat vlastní vývojový projekt Supabase. Při zapojení klienta použij URL projektu a jeho veřejný klíč `sb_publishable_…`. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server. [Dokumentace Supabase pro Android a Kotlin](https://supabase.com/docs/guides/getting-started/quickstarts/kotlin)
+Pro multiplayer je založený [vývojový projekt Manhunt v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd) v regionu Frankfurt (`eu-central-1`). Android aplikaci lze zatím sestavit a spustit samostatně.
+
+Při zapojení klienta použij URL projektu a jeho veřejný klíč `sb_publishable_…`. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server. [Dokumentace Supabase pro Android a Kotlin](https://supabase.com/docs/guides/getting-started/quickstarts/kotlin)
