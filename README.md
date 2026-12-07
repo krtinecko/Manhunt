@@ -1,42 +1,43 @@
 # Manhunt
 
-Manhunt je připravovaná venkovní multiplayerová hra pro Android. Hráči se rozdělí na lovce a uprchlíky, připojí se do soukromé místnosti a mohou během hry dobrovolně sdílet polohu. Projekt zatím obsahuje výchozí obrazovku v Kotlinu a Jetpack Compose.
+Manhunt je venkovní týmová hra pro Android. Založ soukromou místnost pro kamarády, vyznač herní zónu na mapě a rozděl hráče na lovce a štvance.
 
-## První spuštění na Windows
+## Stažení a instalace
 
-1. V Android Studiu otevři složku `Manhunt` a počkej na synchronizaci Gradlu. Pro sestavení projekt používá JDK 25. Pokud se synchronizace zastaví kvůli Javě, vyber v **Settings → Build, Execution, Deployment → Build Tools → Gradle** JDK 25, například `jbr` z instalace Android Studia.
-2. V **Tools → SDK Manager** ověř, že máš nainstalovaný Android SDK pro API 37. Android Studio zapisuje cestu k SDK do místního souboru `local.properties`, který je vynechaný z Gitu.
-3. V **Device Manageru** vyber emulátor, například **Medium Phone API 37**, a klikni na **Run ▶**. Můžeš také vybrat připojený telefon s povoleným laděním USB.
+**[Stáhnout Manhunt 1.4 pro Android](https://github.com/krtinecko/Manhunt/releases/download/v1.4/Manhunt-1.4-test.apk)** · [Poznámky k vydání](https://github.com/krtinecko/Manhunt/releases/tag/v1.4)
 
-## Ověření před commitem
+1. Otevři odkaz na telefonu s Androidem 7.0 nebo novějším, stáhni APK a otevři ho.
+2. Pokud se Android zeptá, povol instalaci aplikací z prohlížeče nebo správce souborů, ve kterém APK otevíráš.
+3. Při prvním spuštění si nastav přezdívku a povol přesnou polohu a oznámení. APK už obsahuje nastavení pro připojení k hernímu serveru.
 
-V PowerShellu v kořenové složce spusť:
+Pro společnou hru použijte všichni stejnou verzi. Vydání obsahuje testovací APK podepsané vývojovým klíčem.
+
+## Jak hrát
+
+1. **Vytvoř místnost.** Kamarádi se připojí kódem nebo naskenují QR pozvánku. Pozvánka platí dvě hodiny od vytvoření místnosti. Po startu je místnost vyhrazená hráčům, kteří se připojili před začátkem.
+2. **Nakresli zónu.** Hostitel v lobby klepne na mapu alespoň třikrát. Body tvoří vyplněnou oblast a její hranice se nesmějí křížit.
+3. **Rozděl role a připravte GPS.** Hostitel může zvolit roli u každého hráče včetně sebe. Kolo potřebuje aspoň jednoho lovce a jednoho štvance. Každý hráč v lobby stiskne **Připravit GPS**.
+4. **Sleduj odhalení.** Ve výchozím nastavení dostanou lovci každých pět minut upozornění se dvěma krátkými vibracemi. Na mapě jednu minutu vidí pevný snímek poslední dostupné přibližné polohy štvanců z okamžiku odhalení. Body se během odhalení nepohybují. Hostitel může nastavit interval 2 až 15 minut. Štvanci na mapě vidí vlastní polohu a herní zónu.
+5. **Dokončete kolo.** Chycení se potvrzuje v aplikaci bez fyzického kontaktu. Po dvou minutách mimo zónu při spolehlivém signálu je hráč vyřazen a dostane oznámení. Kolo nemá časový limit. Skončí na pokyn hostitele nebo když vypadne poslední štvanec či poslední lovec. Aplikace upozorní na konec, pokud má hráč otevřené lobby nebo běží herní služba.
+
+## Poloha a oznámení
+
+Před startem aplikace používá GPS k ověření připravenosti. Souřadnice posílá až v běžícím kole. Server používá polohu ke kontrole hranic a krátce uchovává poslední přibližnou polohu štvance a snímek pro aktuální odhalení. Souřadnice ostatních hráčů poskytuje jen aktivním lovcům během odhalení. Sdílení zastavíš odchodem ze hry nebo tlačítkem v trvalém oznámení Androidu.
+
+Vibrace odhalení se řídí nastavením oznámení **Odhalení štvanců** v Androidu. Mapa používá podklady [OpenStreetMap](https://www.openstreetmap.org/copyright).
+
+## Vývoj ve Windows
+
+Aplikace používá Kotlin, Jetpack Compose, Android SDK a Supabase. Historie změn databáze je ve složce `supabase/migrations`.
+
+1. Otevři složku `Manhunt` v Android Studiu a nainstaluj Android SDK pro API 37 ve **Tools → SDK Manager**. Pro Gradle použij JDK 25. Můžeš vybrat složku `jbr` z instalace Android Studia, pokud obsahuje JDK 25.
+2. Do místního souboru `local.properties` přidej `SUPABASE_PUBLISHABLE_KEY=sb_publishable_…` s veřejným klíčem z [projektu Manhunt v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd). Soubor je vynechaný z Gitu. Klíče `service_role` a `sb_secret_…` patří na server.
+3. Spusť aplikaci tlačítkem **Run** v emulátoru nebo na telefonu s povoleným laděním USB.
+
+V kořeni projektu spusť sestavení, jednotkové testy a Android Lint příkazem:
 
 ```powershell
 .\verify-android.bat
 ```
 
-Příkaz sestaví ladicí APK, spustí jednotkové testy a zkontroluje projekt pomocí Android Lintu. Emulátor k tomu nepotřebuješ. Při prvním spuštění si Gradle může stáhnout závislosti. APK najdeš v `app/build/outputs/apk/debug/app-debug.apk`.
-
-Skript používá JDK z Android Studia ve výchozí instalační složce Windows. Pokud máš Android Studio jinde, nastav pro aktuální PowerShell `JAVA_HOME` na jeho složku `jbr` nebo na samostatné JDK 25.
-
-## Supabase
-
-Android se připojuje k [vývojovému projektu Manhunt v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd) v regionu Frankfurt (`eu-central-1`).
-
-1. V Supabase otevři **Connect** a zkopíruj veřejný klíč s předponou `sb_publishable_`.
-2. Do `local.properties` v kořeni projektu přidej řádek `SUPABASE_PUBLISHABLE_KEY=sb_publishable_…` a nahraď ukázkovou hodnotu zkopírovaným klíčem. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server.
-3. V Android Studiu spusť aplikaci a projdi průvodce. Na úvodní mapě stiskni **Vytvořit místnost**. Druhý hráč se připojí kódem nebo naskenuje QR pozvánku. Pro společnou hru použijte stejnou verzi APK.
-
-Bez klíče sestavení projde a aplikace zobrazí pokyn k nastavení. [Dokumentace Supabase k API klíčům](https://supabase.com/docs/guides/api/api-keys)
-
-Pozvánka platí dvě hodiny od vytvoření místnosti. Po zahájení kola se mohou vrátit jen hráči, kteří už v místnosti byli. Kód databázových funkcí je v `supabase/migrations`.
-
-## První kolo
-
-1. Hostitel v lobby otevře **Nakreslit zónu** a klepne na mapu alespoň třikrát. Body vymezí vyplněnou oblast. Hranice se nesmějí křížit. Mapa používá podklady OpenStreetMap.
-2. Kolo může začít, jakmile se připojí aspoň dva hráči a všichni stisknou **Připravit GPS**. Aplikace vyžaduje přesnou polohu a povolená oznámení. V lobby potvrzuje připravený signál bez odeslání souřadnic.
-3. Hostitel v seznamu přiřadí každému hráči roli. Kolo potřebuje aspoň jednoho lovce a jednoho štvance. Každých pět minut dostanou lovci vibrační upozornění a na mapě po dobu jedné minuty uvidí pevný snímek poslední přibližné polohy štvanců z okamžiku odhalení. Hostitel může nastavit interval mezi dvěma a patnácti minutami. Štvanci polohu lovců nevidí.
-4. Chycení bez kontaktu potvrzuje chycený hráč. Dvě minuty nepřetržitých spolehlivých měření mimo zónu vedou k vyřazení a oznámení pro vyřazeného hráče. Kolo nemá časový limit. Skončí ukončením hostitelem nebo vyřazením lovce či posledního štvance.
-
-Sdílení v průběhu hry lze zastavit odchodem ze hry v aplikaci nebo v trvalém oznámení Androidu. Server krátce drží poslední přibližný bod štvance a snímek pro aktuální odhalení. Po výpadku se starý bod nepoužije k dalšímu odhalení a pravidelný úklid ho odstraní. Aplikace upozorňuje na konec kola, když má otevřené lobby nebo běží herní služba.
+Skript hledá JDK ve výchozí instalaci Android Studia. Pokud máš Studio jinde, nastav `JAVA_HOME` na jeho složku `jbr` nebo samostatné JDK 25. Sestavené ladicí APK najdeš v `app/build/outputs/apk/debug/app-debug.apk`.
