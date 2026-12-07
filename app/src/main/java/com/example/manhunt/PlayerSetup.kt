@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -51,6 +52,7 @@ internal fun PlayerSetup(initialName: String, onDone: (String) -> Unit, modifier
         modifier = modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        ManhuntLogo(Modifier.size(76.dp))
         Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.displayMedium)
         Text(stringResource(R.string.setup_description), color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(

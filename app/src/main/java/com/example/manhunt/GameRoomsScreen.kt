@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -131,12 +130,24 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.semantics { heading() }.weight(1f)
-                )
-                TextButton(onClick = { homeDialog = "profile" }, modifier = Modifier.widthIn(max = 145.dp)) {
+                Row(
+                    modifier = Modifier.weight(0.66f),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ManhuntLogo(Modifier.size(38.dp))
+                    Text(
+                        stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                TextButton(
+                    onClick = { homeDialog = "profile" },
+                    modifier = Modifier.weight(0.34f, fill = false)
+                ) {
                     Text(
                         nickname.ifBlank { stringResource(R.string.profile_title) },
                         maxLines = 1, overflow = TextOverflow.Ellipsis
