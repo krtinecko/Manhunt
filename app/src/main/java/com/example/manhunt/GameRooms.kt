@@ -24,17 +24,37 @@ internal object GameRooms {
     val isConfigured: Boolean
         get() = BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotEmpty()
 
-    suspend fun create(playerToken: String): String = call(
+    suspend fun create(playerToken: String): String = roomCode(call(
         "create_game_room",
         JSONObject().put("player_token", playerToken)
-    ) ?: throw IOException("Missing room code")
+    )) ?: throw IOException("Missing room code")
 
-    suspend fun join(code: String, playerToken: String): String = call(
+    suspend fun join(code: String, playerToken: String): String = roomCode(call(
         "join_game_room",
         JSONObject().put("invite_code", code).put("player_token", playerToken)
-    ) ?: throw RoomNotFoundException()
+    )) ?: throw RoomNotFoundException()
 
-    private suspend fun call(endpoint: String, body: JSONObject): String? = withContext(Dispatchers.IO) {
+    private fun roomCode(result: JSONObject): String? {
+        if (result.isNull("code")) return null
+        val code = result.optString("code")
+        if (!isRoomCode(code)) throw IOException("Invalid room code in response")
+        return code
+    }
+
+    suspend fun round(session: RoomSession, action: String, details: JSONObject): JSONObject {
+        val response = call("game_round", JSONObject()
+            .put("invite_code", session.code)
+            .put("player_token", session.playerToken)
+            .put("action", action)
+            .put("details", details))
+        when (val error = response.optString("error")) {
+            "room" -> throw RoomNotFoundException()
+            "" -> return response
+            else -> throw RoundActionException(error)
+        }
+    }
+
+    private suspend fun call(endpoint: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val connection = URI("$apiUrl/$endpoint").toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -50,11 +70,7 @@ internal object GameRooms {
             }
 
             val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val result = JSONObject(response)
-            if (result.isNull("code")) return@withContext null
-            val code = result.getString("code")
-            if (!isRoomCode(code)) throw IOException("Invalid room code in response")
-            code
+            JSONObject(response)
         } catch (error: JSONException) {
             throw IOException("Invalid room response", error)
         } finally {

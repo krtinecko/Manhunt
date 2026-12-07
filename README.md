@@ -26,8 +26,16 @@ Android se připojuje k [vývojovému projektu Manhunt v Supabase](https://supab
 
 1. V Supabase otevři **Connect** a zkopíruj veřejný klíč s předponou `sb_publishable_`.
 2. Do `local.properties` v kořeni projektu přidej řádek `SUPABASE_PUBLISHABLE_KEY=sb_publishable_…` a nahraď ukázkovou hodnotu zkopírovaným klíčem. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server.
-3. V Android Studiu spusť aplikaci a stiskni **Vytvořit místnost**. Aplikace zobrazí pozvánku, kterou můžeš poslat druhému hráči. Ten vybere **Připojit se kódem** a zadá stejný kód.
+3. V Android Studiu spusť aplikaci a stiskni **Vytvořit místnost**. Druhý hráč může v **Připojit se kódem** vložit kód nebo naskenovat pozvánku. Každý hráč může před vstupem nastavit vlastní přezdívku.
 
 Bez klíče sestavení projde a aplikace zobrazí pokyn k nastavení. [Dokumentace Supabase k API klíčům](https://supabase.com/docs/guides/api/api-keys)
 
-Pozvánka platí dvě hodiny od vytvoření místnosti. Přístup k místnosti má hráč s pozvánkou. Tato verze ukládá kód, platnost místnosti a náhodné identifikátory účastníků. Kód databázových funkcí je v `supabase/migrations`.
+Pozvánka platí dvě hodiny od vytvoření místnosti. Po zahájení kola se mohou vrátit jen hráči, kteří už v místnosti byli. Kód databázových funkcí je v `supabase/migrations`.
+
+## První kolo
+
+1. Hostitel vybere na mapě střed, nastaví poloměr a stiskne **Uložit zónu**. Mapa používá podklady OpenStreetMap.
+2. Jakmile jsou v lobby aspoň dva hráči, hostitel stiskne **Spustit kolo**. Hostitel hraje za lovce, ostatní za uprchlíky. Kolo trvá nejvýše 15 minut. Chycení potvrzuje chycený hráč.
+3. **Sdílet herní polohu** funguje pouze po souhlasu hráče během kola. Polohu zaokrouhluje server přibližně na 100 metrů. Tým ji vidí průběžně, soupeři jen během krátkého odhalení. Sdílení lze zastavit v aplikaci nebo v průběžném oznámení Androidu.
+
+Supabase drží nejvýše jeden bod na hráče. Po výpadku se bod přestane zobrazovat po 22 sekundách a pravidelný úklid ho smaže. Oznámení o začátku a konci kola vznikají místně, když lobby zjistí změnu stavu. Během sdílení poloha funguje i se zhasnutou obrazovkou a telefon může upozornit na opuštění zóny nebo konec kola. Android vyžaduje pro sdílení povolená oznámení.
