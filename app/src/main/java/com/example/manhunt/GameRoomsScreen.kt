@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.google.zxing.BarcodeFormat
@@ -52,23 +54,37 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val playerToken = rememberSaveable { UUID.randomUUID().toString() }
+    val sessionStore = remember(context) { context.getSharedPreferences("manhunt_session", 0) }
+    val playerToken = remember(sessionStore) {
+        sessionStore.getString("token", null) ?: UUID.randomUUID().toString().also { token ->
+            sessionStore.edit { putString("token", token) }
+        }
+    }
     val profile = remember(context) { context.getSharedPreferences("manhunt_profile", 0) }
     var nickname by remember { mutableStateOf(profile.getString("nickname", "").orEmpty()) }
     var darkMap by remember { mutableStateOf(profile.getBoolean("dark_map", false)) }
     var homeDialog by rememberSaveable { mutableStateOf<String?>(null) }
-    var roomCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var roomCode by rememberSaveable { mutableStateOf(sessionStore.getString("room", null)) }
+    var setupDone by rememberSaveable { mutableStateOf(profile.getBoolean("setup_v2", false)) }
+    var focus by remember { mutableStateOf<MapPoint?>(null) }
+    var locating by remember { mutableStateOf(false) }
     var showJoin by rememberSaveable { mutableStateOf(false) }
     var enteredCode by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val code = roomCode
     val scanPrompt = stringResource(R.string.scan_room_code)
+    LaunchedEffect(setupDone, code) {
+        if (setupDone && code == null && focus == null && context.hasGameLocationPermission()) {
+            focus = withTimeoutOrNull(5_000) { currentMapPoint(context) }
+        }
+    }
     val camera = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { captured ->
             val candidate = normalizeRoomCode(captured)
@@ -81,13 +97,28 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    fun focusHomeMap() {
+        if (locating) return
+        if (!context.hasGameLocationPermission()) {
+            context.startActivity(applicationSettings(context))
+            return
+        }
+        scope.launch {
+            locating = true
+            val point = withTimeoutOrNull(7_000) { currentMapPoint(context) }
+            locating = false
+            if (point == null) error = R.string.location_unavailable
+            else focus = point
+        }
+    }
+
     fun openRoom(request: suspend () -> String) {
         if (busy) return
         busy = true
         error = null
         scope.launch {
             try {
-                roomCode = request()
+                roomCode = request().also { saved -> sessionStore.edit { putString("room", saved) } }
                 showJoin = false
                 enteredCode = ""
             } catch (_: RoomNotFoundException) {
@@ -100,62 +131,85 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
-    ) {
-        if (code == null) {
-            Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displayMedium,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                stringResource(R.string.rooms_home_description),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TerrainIllustration(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp)
-                    .height(238.dp)
-            )
-            Button(
-                onClick = { openRoom { GameRooms.create(playerToken) } },
-                enabled = GameRooms.isConfigured && !busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                shape = RoundedCornerShape(14.dp)
+    if (!setupDone) {
+        PlayerSetup(
+            initialName = nickname,
+            onDone = { saved ->
+                nickname = saved
+                profile.edit {
+                    putString("nickname", saved)
+                    putBoolean("setup_v2", true)
+                }
+                setupDone = true
+            },
+            modifier = modifier
+        )
+        return
+    }
+
+    if (code == null) {
+        Column(
+            modifier = modifier.fillMaxSize().imePadding().padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(if (busy && !showJoin) R.string.creating_room else R.string.create_room))
+                Text(
+                    stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.semantics { heading() }.weight(1f)
+                )
+                TextButton(onClick = { homeDialog = "profile" }, modifier = Modifier.widthIn(max = 145.dp)) {
+                    Text(
+                        nickname.ifBlank { stringResource(R.string.profile_title) },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    error = null
-                    showJoin = true
-                },
+            RoundMap(
+                zone = emptyList(), players = emptyList(), focus = focus, darkTiles = darkMap,
+                onSelect = null, modifier = Modifier.weight(1f)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { homeDialog = "rules" }) { Text(stringResource(R.string.rules_title)) }
+                TextButton(onClick = { homeDialog = "feedback" }) { Text(stringResource(R.string.feedback_title)) }
+                TextButton(onClick = ::focusHomeMap, enabled = !locating) {
+                    Text(stringResource(if (locating) R.string.locating else R.string.focus_map))
+                }
+            }
+            Button(
+                onClick = { openRoom { GameRooms.create(playerToken, nickname) } },
                 enabled = GameRooms.isConfigured && !busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) { Text(stringResource(if (busy && !showJoin) R.string.creating_room else R.string.create_room)) }
+            OutlinedButton(
+                onClick = { error = null; showJoin = true },
+                enabled = GameRooms.isConfigured && !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 shape = RoundedCornerShape(14.dp)
             ) { Text(stringResource(R.string.join_room)) }
             val message = if (GameRooms.isConfigured) error else R.string.supabase_missing_key
             if (!showJoin && message != null) {
                 Text(stringResource(message), color = MaterialTheme.colorScheme.error)
             }
-            TextButton(onClick = { homeDialog = "profile" }) {
-                Text(nickname.ifBlank { stringResource(R.string.profile_title) })
+        }
+    } else {
+        RoundLobby(
+            RoomSession(code, playerToken), darkMap, modifier,
+            onExit = {
+                sessionStore.edit { remove("room") }
+                roomCode = null
             }
-            TextButton(onClick = { homeDialog = "rules" }) { Text(stringResource(R.string.rules_title)) }
-            TextButton(onClick = { homeDialog = "feedback" }) { Text(stringResource(R.string.feedback_title)) }
-        } else {
-            RoundLobby(RoomSession(code, playerToken), nickname, darkMap, onExit = { roomCode = null }) {
-                RoomInvitation(code)
-            }
+        ) {
+            RoomInvitation(code)
         }
     }
 
@@ -202,7 +256,7 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
             },
             confirmButton = {
                 TextButton(
-                    onClick = { openRoom { GameRooms.join(normalized, playerToken) } },
+                    onClick = { openRoom { GameRooms.join(normalized, playerToken, nickname) } },
                     enabled = !busy && isRoomCode(normalized)
                 ) { Text(stringResource(if (busy) R.string.joining_room else R.string.confirm_join)) }
             },

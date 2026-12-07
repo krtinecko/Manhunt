@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.location.LocationManager
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.location.LocationManagerCompat
 import androidx.core.os.CancellationSignal
+import androidx.core.view.doOnLayout
 import java.io.File
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -29,18 +29,20 @@ import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
+import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.TilesOverlay
 
 private fun MapPoint.geoPoint() = GeoPoint(latitude, longitude)
 
 @Composable
 internal fun RoundMap(
-    zone: GameZone?,
+    zone: List<MapPoint>,
     players: List<RoundPlayer>,
     focus: MapPoint?,
     darkTiles: Boolean,
@@ -64,8 +66,8 @@ internal fun RoundMap(
             setMultiTouchControls(true)
             minZoomLevel = 4.0
             maxZoomLevel = 19.0
-            controller.setZoom(if (zone == null) 9.0 else 16.0)
-            controller.setCenter(zone?.center?.geoPoint() ?: GeoPoint(49.8, 15.5))
+            controller.setZoom(if (zone.isEmpty()) 9.0 else 16.0)
+            controller.setCenter(zone.firstOrNull()?.geoPoint() ?: GeoPoint(49.8, 15.5))
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> view.parent?.requestDisallowInterceptTouchEvent(true)
@@ -78,6 +80,11 @@ internal fun RoundMap(
 
     DisposableEffect(map) {
         map.onResume()
+        if (zone.size >= 3) map.doOnLayout {
+            if (map.width > 64 && map.height > 64) {
+                map.zoomToBoundingBox(BoundingBox.fromGeoPoints(zone.map(MapPoint::geoPoint)), false, 32)
+            }
+        }
         onDispose {
             map.onPause()
             map.onDetach()
@@ -91,7 +98,9 @@ internal fun RoundMap(
         }
     }
 
-    val attribution = remember(context) { CopyrightOverlay(context) }
+    val attribution = remember(context, darkTiles) {
+        CopyrightOverlay(context).apply { setTextColor(if (darkTiles) Color.WHITE else Color.BLACK) }
+    }
     val editor = remember {
         MapEventsOverlay(object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(point: GeoPoint): Boolean {
@@ -105,21 +114,39 @@ internal fun RoundMap(
 
     AndroidView(
         factory = { map },
-        modifier = modifier.fillMaxWidth().height(270.dp).clip(RoundedCornerShape(18.dp))
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .semantics { contentDescription = mapLabel },
         update = {
             map.overlayManager.tilesOverlay.setColorFilter(if (darkTiles) TilesOverlay.INVERT_COLORS else null)
             map.overlays.clear()
             map.overlays.add(editor)
-            if (zone != null) {
-                val circle = Polygon(map).apply {
-                    points = Polygon.pointsAsCircle(zone.center.geoPoint(), zone.radius.toDouble())
-                    fillPaint.color = Color.argb(45, 237, 177, 52)
+            if (zone.size >= 3) {
+                val polygon = Polygon(map).apply {
+                    points = zone.map(MapPoint::geoPoint)
+                    fillPaint.color = Color.argb(65, 237, 177, 52)
                     outlinePaint.color = Color.rgb(141, 91, 4)
                     outlinePaint.strokeWidth = 4f
                     infoWindow = null
+                    setOnClickListener { _, _, _ -> false }
                 }
-                map.overlays.add(circle)
+                map.overlays.add(polygon)
+            } else if (zone.size == 2) {
+                map.overlays.add(Polyline(map).apply {
+                    setPoints(zone.map(MapPoint::geoPoint))
+                    outlinePaint.color = Color.rgb(141, 91, 4)
+                    outlinePaint.strokeWidth = 5f
+                    infoWindow = null
+                    setOnClickListener { _, _, _ -> false }
+                })
+            }
+            if (onSelect != null) {
+                zone.forEach { point ->
+                    map.overlays.add(Marker(map).apply {
+                        position = point.geoPoint()
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        setOnMarkerClickListener { _, _ -> true }
+                    })
+                }
             }
             players.forEach { player ->
                 val location = player.point ?: return@forEach
@@ -143,7 +170,7 @@ internal suspend fun currentMapPoint(context: android.content.Context): MapPoint
     val fine = androidx.core.content.ContextCompat.checkSelfPermission(
         context, android.Manifest.permission.ACCESS_FINE_LOCATION
     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    val provider = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).firstOrNull {
+    val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull {
         manager.isProviderEnabled(it) && (it != LocationManager.GPS_PROVIDER || fine)
     } ?: return null
     return try {

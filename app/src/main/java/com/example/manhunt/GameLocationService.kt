@@ -42,6 +42,10 @@ internal fun Context.hasGameLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
+internal fun Context.hasPreciseGameLocation(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+
 internal object GameNotifications {
     const val sharingChannel = "game_location"
     private const val roundChannel = "game_round"
@@ -72,13 +76,14 @@ internal object GameNotifications {
     )
 
     @SuppressLint("MissingPermission")
-    fun event(context: Context, title: Int, message: Int) {
+    fun event(context: Context, title: Int, message: Int, eventKey: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         channels(context)
-        manager.notify(title, NotificationCompat.Builder(context, roundChannel)
+        val notificationId = eventKey?.hashCode() ?: title
+        manager.notify(notificationId, NotificationCompat.Builder(context, roundChannel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(context.getString(title))
             .setContentText(context.getString(message))
@@ -95,6 +100,7 @@ class GameLocationService : Service(), LocationListener {
     private var session: RoomSession? = null
     private var shareId: String? = null
     private var lastFix: Location? = null
+    private var lastReveal: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -112,7 +118,8 @@ class GameLocationService : Service(), LocationListener {
         }
         if (session != null) return START_NOT_STICKY
 
-        if (!hasGameLocationPermission() || !GameNotifications.canShowSharing(this)) {
+        if (!hasPreciseGameLocation() || !GameNotifications.canShowSharing(this)) {
+            status.value = SharingStatus(code, R.string.location_unavailable)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -121,9 +128,9 @@ class GameLocationService : Service(), LocationListener {
         val room = RoomSession(code, token)
         try {
             if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(23, sharingNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                startForeground(23, sharingNotification(false), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             } else {
-                startForeground(23, sharingNotification())
+                startForeground(23, sharingNotification(false))
             }
             if (!listenForLocation()) {
                 status.value = SharingStatus(code, R.string.location_unavailable)
@@ -139,76 +146,70 @@ class GameLocationService : Service(), LocationListener {
         session = room
         shareId = id
         status.value = SharingStatus(code)
-        job.launch {
-            val consent = JSONObject().put("id", id)
-            try {
-                room.action("share", consent)
-                uploadLocations(room, id, room.state().zone)
-            } catch (_: RoomNotFoundException) {
-                stopSelf()
-            } catch (_: RoundActionException) {
-                try {
-                    if (!room.state().playing) notifyRoundFinished()
-                } catch (_: IOException) {
-                    // The game room is no longer reachable.
-                }
-                stopSelf()
-            } catch (_: IOException) {
-                status.value = SharingStatus(code, R.string.room_network_error)
-                stopSelf()
-            }
-        }
+        job.launch { runTracking(room, id) }
         return START_NOT_STICKY
     }
 
-    private suspend fun uploadLocations(room: RoomSession, id: String, zone: GameZone?) {
-        var outsideZone = false
-        while (hasGameLocationPermission() && GameNotifications.canShowSharing(this)) {
-            val fix = lastFix
-            if (fix != null && SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos <=
-                TimeUnit.SECONDS.toNanos(18)) {
-                val approximate = MapPoint(
-                    round(fix.latitude * 1_000) / 1_000,
-                    round(fix.longitude * 1_000) / 1_000
-                )
-                room.action("position", approximate.toJson().put("id", id))
-                if (zone != null) {
-                    val distance = FloatArray(1)
-                    Location.distanceBetween(
-                        fix.latitude, fix.longitude, zone.center.latitude, zone.center.longitude, distance
-                    )
-                    val nowOutside = distance[0] - fix.accuracy > zone.radius
-                    if (nowOutside && !outsideZone) {
-                        GameNotifications.event(this, R.string.outside_zone, R.string.outside_zone_message)
-                    }
-                    outsideZone = nowOutside
+    private suspend fun runTracking(room: RoomSession, id: String) {
+        var current: RoundState? = null
+        var registered = false
+        var notificationPlaying = false
+        while (hasPreciseGameLocation() && GameNotifications.canShowSharing(this)) {
+            try {
+                if (!registered) {
+                    current = room.state("prepare", JSONObject().put("id", id))
+                    registered = true
                 }
-            } else {
-                val state = room.state()
-                if (!state.playing) {
-                    notifyRoundFinished()
+                val fix = lastFix?.takeIf {
+                    it.accuracy in 0f..80f && SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos <=
+                        TimeUnit.SECONDS.toNanos(16)
+                }
+                val data = JSONObject().put("id", id)
+                if (fix != null) {
+                    data.put("accuracy", fix.accuracy.toDouble())
+                    if (current?.playing == true) {
+                        data.put("lat", round(fix.latitude * 10_000) / 10_000)
+                        data.put("lon", round(fix.longitude * 10_000) / 10_000)
+                    }
+                }
+                val next = room.state("tick", data)
+                current = next
+                if (next.playing != notificationPlaying) {
+                    notificationPlaying = next.playing
+                    getSystemService(NotificationManager::class.java).notify(23, sharingNotification(next.playing))
+                }
+                status.value = SharingStatus(room.code)
+                if (next.ended) {
+                    GameNotifications.event(this, R.string.round_finished, R.string.round_finished_message)
                     break
                 }
-                if (state.players.any { it.isMe && it.caught }) break
+                if (next.players.any { it.isMe && it.caught != null }) break
+                val reveal = next.reveal
+                if (next.isHost && next.revealMillis > 0 && reveal != null && reveal != lastReveal) {
+                    lastReveal = reveal
+                    GameNotifications.event(
+                        this, R.string.reveal_notification, R.string.reveal_notification_message, reveal
+                    )
+                }
+            } catch (_: RoomNotFoundException) {
+                break
+            } catch (_: RoundActionException) {
+                break
+            } catch (_: IOException) {
+                status.value = SharingStatus(room.code, R.string.room_network_error)
             }
-            delay(7_000)
+            delay(5_000)
         }
         stopSelf()
     }
 
-    private fun notifyRoundFinished() {
-        GameNotifications.event(this, R.string.round_finished, R.string.round_finished_message)
-    }
-
     @SuppressLint("MissingPermission")
     private fun listenForLocation(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
         val providers = manager.getProviders(true).filter {
-            it == LocationManager.NETWORK_PROVIDER || (fine && it == LocationManager.GPS_PROVIDER)
+            it == LocationManager.NETWORK_PROVIDER || it == LocationManager.GPS_PROVIDER
         }
         providers.forEach {
-            manager.requestLocationUpdates(it, 5_000L, 0f, this, Looper.getMainLooper())
+            manager.requestLocationUpdates(it, 4_000L, 0f, this, Looper.getMainLooper())
         }
         return providers.isNotEmpty()
     }
@@ -216,7 +217,7 @@ class GameLocationService : Service(), LocationListener {
     override fun onLocationChanged(location: Location) {
         val previous = lastFix
         if (previous == null || location.accuracy <= previous.accuracy ||
-            location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos > TimeUnit.SECONDS.toNanos(10)) {
+            location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos > TimeUnit.SECONDS.toNanos(8)) {
             lastFix = location
         }
     }
@@ -230,18 +231,20 @@ class GameLocationService : Service(), LocationListener {
         }
     }
 
-    private fun sharingNotification(): Notification {
+    private fun sharingNotification(playing: Boolean): Notification {
         val stop = PendingIntent.getService(
             this, 12, Intent(this, GameLocationService::class.java).setAction(stopAction),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, GameNotifications.sharingChannel)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle(getString(R.string.location_notification_title))
-            .setContentText(getString(R.string.location_explanation_short))
+            .setContentTitle(getString(if (playing) R.string.location_notification_title else R.string.gps_preparing))
+            .setContentText(getString(if (playing) R.string.location_explanation_short else R.string.gps_lobby_privacy))
             .setContentIntent(GameNotifications.openGame(this))
             .setOngoing(true)
-            .addAction(0, getString(R.string.stop_location), stop)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addAction(0, getString(if (playing) R.string.leave_lobby else R.string.stop_location), stop)
             .build()
     }
 
@@ -253,13 +256,16 @@ class GameLocationService : Service(), LocationListener {
         if (room != null && id != null) {
             cleanup.launch {
                 try {
-                    room.action("stop_share", JSONObject().put("id", id))
+                    val final = room.state("withdraw", JSONObject().put("id", id))
+                    if (final.ended) GameNotifications.event(
+                        this@GameLocationService, R.string.round_finished, R.string.round_finished_message
+                    )
                 } catch (_: IOException) {
-                    // The server stops returning stale positions even if the device lost its connection.
+                    // The server expires stale points if the phone loses its connection.
                 }
             }
         }
-        if (status.value.error == null) status.value = SharingStatus()
+        if (status.value.code == room?.code || status.value.error == null) status.value = SharingStatus()
         super.onDestroy()
     }
 

@@ -1,5 +1,6 @@
 package com.example.manhunt
 
+import android.os.SystemClock
 import java.io.IOException
 import java.net.URI
 import java.util.Locale
@@ -19,62 +20,57 @@ internal fun isRoomCode(code: String): Boolean = roomCodePattern.matches(code)
 internal class RoomNotFoundException : IOException()
 
 internal object GameRooms {
-    private const val apiUrl = "https://splncbwnkspdnlxwlokd.supabase.co/rest/v1/rpc"
+    private val endpoint = URI("https://splncbwnkspdnlxwlokd.supabase.co/rest/v1/rpc/manhunt_round").toURL()
 
     val isConfigured: Boolean
         get() = BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotEmpty()
 
-    suspend fun create(playerToken: String): String = roomCode(call(
-        "create_game_room",
-        JSONObject().put("player_token", playerToken)
-    )) ?: throw IOException("Missing room code")
+    suspend fun create(playerToken: String, name: String): String =
+        roomCode(request(null, playerToken, "create", JSONObject().put("name", name)))
 
-    suspend fun join(code: String, playerToken: String): String = roomCode(call(
-        "join_game_room",
-        JSONObject().put("invite_code", code).put("player_token", playerToken)
-    )) ?: throw RoomNotFoundException()
+    suspend fun join(code: String, playerToken: String, name: String): String =
+        roomCode(request(code, playerToken, "join", JSONObject().put("name", name)))
 
-    private fun roomCode(result: JSONObject): String? {
-        if (result.isNull("code")) return null
+    private fun roomCode(result: JSONObject): String {
         val code = result.optString("code")
         if (!isRoomCode(code)) throw IOException("Invalid room code in response")
         return code
     }
 
-    suspend fun round(session: RoomSession, action: String, details: JSONObject): JSONObject {
-        val response = call("game_round", JSONObject()
-            .put("invite_code", session.code)
-            .put("player_token", session.playerToken)
-            .put("action", action)
-            .put("details", details))
-        when (val error = response.optString("error")) {
-            "room" -> throw RoomNotFoundException()
-            "" -> return response
-            else -> throw RoundActionException(error)
-        }
-    }
-
-    private suspend fun call(endpoint: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-        val connection = URI("$apiUrl/$endpoint").toURL().openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            if (connection.responseCode != HttpsURLConnection.HTTP_OK) {
-                throw IOException("Supabase returned HTTP ${connection.responseCode}")
+    suspend fun request(code: String?, token: String, action: String, details: JSONObject): JSONObject =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("invite_code", code ?: JSONObject.NULL)
+                .put("player_token", token).put("action", action).put("details", details)
+            val sentAt = SystemClock.elapsedRealtime()
+            val connection = endpoint.openConnection() as HttpsURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 5_000
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                if (connection.responseCode != HttpsURLConnection.HTTP_OK) {
+                    throw IOException("Supabase returned HTTP ${connection.responseCode}")
+                }
+                val result = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+                when (val error = result.optString("error")) {
+                    "room" -> throw RoomNotFoundException()
+                    "" -> {
+                        if (!result.isNull("reveal")) {
+                            val elapsed = SystemClock.elapsedRealtime() - sentAt
+                            result.put("reveal_ms", (result.optLong("reveal_ms") - elapsed).coerceIn(0L, 60_000L))
+                        }
+                        result
+                    }
+                    else -> throw RoundActionException(error)
+                }
+            } catch (error: JSONException) {
+                throw IOException("Invalid room response", error)
+            } finally {
+                connection.disconnect()
             }
-
-            val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            JSONObject(response)
-        } catch (error: JSONException) {
-            throw IOException("Invalid room response", error)
-        } finally {
-            connection.disconnect()
         }
-    }
 }

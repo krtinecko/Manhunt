@@ -1,10 +1,7 @@
 package com.example.manhunt
 
 import android.Manifest
-import android.content.Context
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,13 +9,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,7 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -36,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.io.IOException
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,8 +47,8 @@ import org.json.JSONObject
 @Composable
 internal fun RoundLobby(
     session: RoomSession,
-    nickname: String,
     darkMap: Boolean,
+    modifier: Modifier,
     onExit: () -> Unit,
     invitation: @Composable () -> Unit
 ) {
@@ -59,27 +60,26 @@ internal fun RoundLobby(
     var busy by remember(session) { mutableStateOf(false) }
     var revision by remember(session) { mutableStateOf(0) }
     var missing by remember(session) { mutableStateOf(false) }
-    var draftCenter by remember(session) { mutableStateOf<MapPoint?>(null) }
-    var draftRadius by remember(session) { mutableStateOf<Int?>(null) }
-    var mapFocus by remember(session) { mutableStateOf<MapPoint?>(null) }
-    var locating by remember { mutableStateOf(false) }
-    var showConsent by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable(session.code) { mutableStateOf(false) }
+    var inviteOpen by rememberSaveable(session.code) { mutableStateOf(false) }
+    var showConsent by rememberSaveable(session.code) { mutableStateOf(false) }
+    var confirm by rememberSaveable(session.code) { mutableStateOf<String?>(null) }
+    var pendingLocation by rememberSaveable(session.code) { mutableStateOf(false) }
+    var visibleReveal by remember(session) { mutableStateOf<String?>(null) }
     val sharing by GameLocationService.sharing.collectAsState()
     val game = state
-    val isSharing = sharing.code == session.code && sharing.error == null
+    val isSharing = sharing.code == session.code
 
     fun update(next: RoundState) {
         val previous = state
         state = next
-        if (!next.playing || next.players.any { it.isMe && it.caught }) {
+        if (next.ended) {
             GameLocationService.stop(context, session.code)
+            if (previous != null && !previous.ended) {
+                GameNotifications.event(context, R.string.round_finished, R.string.round_finished_message)
+            }
         }
-        if (previous?.waiting == true && next.playing) {
-            GameNotifications.event(context, R.string.round_started, R.string.round_started_message)
-        } else if (previous?.playing == true && !next.playing) {
-            GameNotifications.event(context, R.string.round_finished, R.string.round_finished_message)
-        }
+        if (!next.waiting) editing = false
     }
 
     fun act(operation: String, details: JSONObject = JSONObject()) {
@@ -89,74 +89,73 @@ internal fun RoundLobby(
         error = null
         scope.launch {
             try {
+                val next = session.state(operation, details)
                 if (operation == "leave") {
                     GameLocationService.stop(context, session.code)
-                    session.action(operation)
+                    if (next.ended) {
+                        GameNotifications.event(context, R.string.round_finished, R.string.round_finished_message)
+                    }
                     onExit()
                 } else {
-                    update(session.state(operation, details))
-                    if (operation == "zone") {
-                        draftCenter = null
-                        draftRadius = null
-                    }
+                    update(next)
+                    if (operation == "zone") editing = false
                 }
             } catch (_: RoomNotFoundException) {
                 GameLocationService.stop(context, session.code)
                 missing = true
             } catch (failure: RoundActionException) {
-                error = if (failure.reason == "not_ready") R.string.start_requirement else R.string.action_unavailable
+                error = when (failure.reason) {
+                    "not_ready" -> R.string.start_requirement
+                    "gps" -> R.string.gps_start_requirement
+                    "zone" -> R.string.zone_invalid
+                    else -> R.string.action_unavailable
+                }
             } catch (_: IOException) {
                 error = R.string.room_network_error
-                if (operation == "leave") onExit()
+                if (operation == "leave") {
+                    GameLocationService.stop(context, session.code)
+                    onExit()
+                }
             } finally {
                 busy = false
             }
         }
     }
 
-    // Poll while the screen is visible. The sharing service has its own lifecycle.
-    LaunchedEffect(session, nickname) {
-        val activity = context as ComponentActivity
-        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var nameSaved = nickname.isBlank()
+    LaunchedEffect(session) {
+        (context as ComponentActivity).lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive && !missing) {
                 if (!busy) {
-                    val requestedRevision = revision
+                    val requestRevision = revision
                     try {
-                        val next = if (nameSaved) session.state() else {
-                            session.state("name", JSONObject().put("name", nickname))
-                        }
-                        nameSaved = true
-                        if (!busy && revision == requestedRevision) update(next)
+                        val next = session.state()
+                        if (!busy && revision == requestRevision) update(next)
                         networkError = false
                     } catch (_: RoomNotFoundException) {
                         GameLocationService.stop(context, session.code)
                         missing = true
-                    } catch (_: RoundActionException) {
-                        if (!nameSaved) nameSaved = true
-                        else networkError = true
                     } catch (_: IOException) {
                         networkError = true
                     }
                 }
-                delay(3_000)
+                delay(2_500)
             }
         }
     }
 
-    fun focusMap() {
-        scope.launch {
-            locating = true
-            val point = withTimeoutOrNull(7_000) { currentMapPoint(context) }
-            locating = false
-            if (point == null) error = R.string.location_unavailable
-            else mapFocus = point
+    LaunchedEffect(game?.reveal, game?.revealMillis) {
+        val id = game?.reveal
+        val window = game?.revealMillis ?: 0L
+        visibleReveal = id?.takeIf { window > 0 }
+        if (visibleReveal != null) {
+            delay(window)
+            visibleReveal = null
         }
     }
 
-    fun beginSharing() {
-        if (state?.playing != true) return
-        error = null
+    fun startTracking() {
+        pendingLocation = false
+        if (state?.ended == true) return
         try {
             GameLocationService.start(context, session)
         } catch (_: IllegalStateException) {
@@ -166,197 +165,195 @@ internal fun RoundLobby(
         }
     }
 
-    var notificationPurpose by remember { mutableStateOf(false) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (notificationPurpose) {
-            notificationPurpose = false
-            if (allowed && GameNotifications.canShowSharing(context)) beginSharing()
-            else error = R.string.notification_required
-        } else {
-            error = if (allowed) null else R.string.notifications_disabled
-        }
-    }
-
-    fun allowSharingWithNotification() {
-        if (GameNotifications.canShowSharing(context)) {
-            beginSharing()
-        } else if (Build.VERSION.SDK_INT >= 33) {
-            notificationPurpose = true
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
+    val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (pendingLocation && allowed && GameNotifications.canShowSharing(context)) startTracking()
+        else {
+            pendingLocation = false
             error = R.string.notification_required
         }
     }
 
-    var locationPurpose by remember { mutableStateOf(false) }
-    val locations = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (!context.hasGameLocationPermission()) {
-            error = R.string.location_unavailable
-        } else if (locationPurpose) {
-            allowSharingWithNotification()
-        } else {
-            focusMap()
+    fun withNotice() {
+        if (GameNotifications.canShowSharing(context)) startTracking()
+        else if (Build.VERSION.SDK_INT >= 33) notices.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else {
+            pendingLocation = false
+            error = R.string.notification_required
         }
     }
 
-    fun requestLocation(sharingRequested: Boolean) {
-        locationPurpose = sharingRequested
-        if (context.hasGameLocationPermission()) {
-            if (sharingRequested) allowSharingWithNotification() else focusMap()
-        } else {
-            locations.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (pendingLocation && context.hasPreciseGameLocation()) withNotice()
+        else {
+            pendingLocation = false
+            error = R.string.precise_gps_required
         }
     }
 
-    BackHandler { if (!busy) confirm = "leave" }
-
-    val heading = when {
-        missing -> R.string.room_not_found
-        game?.playing == true -> R.string.round_playing
-        game?.waiting == false -> R.string.round_finished
-        else -> R.string.room_heading
+    BackHandler {
+        if (editing && !busy) {
+            editing = false
+            error = null
+        } else if (missing || game?.ended == true) onExit()
+        else if (!busy) confirm = "leave"
     }
-    Text(stringResource(heading), style = MaterialTheme.typography.headlineLarge)
-    if (missing) {
-        TextButton(onClick = onExit) { Text(stringResource(R.string.back_home)) }
+
+    if (editing && game?.waiting == true) {
+        ZoneEditor(
+            startingZone = game.zone,
+            darkMap = darkMap,
+            busy = busy,
+            error = error,
+            modifier = modifier,
+            onCancel = { editing = false; error = null },
+            onSave = { act("zone", JSONObject().put("points", it.toJson())) }
+        )
         return
     }
 
-    if (networkError) Text(stringResource(R.string.reconnecting), color = MaterialTheme.colorScheme.error)
-    error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-    if (sharing.code == session.code && sharing.error != null && sharing.error != error) {
-        Text(stringResource(requireNotNull(sharing.error)), color = MaterialTheme.colorScheme.error)
-    }
-    if (game == null) {
-        if (!networkError) Text(stringResource(R.string.loading_lobby))
-        TextButton(onClick = onExit) { Text(stringResource(R.string.back_home)) }
-        return
-    }
-
-    if (game.waiting) invitation()
-    if (game.playing) {
-        Text(stringResource(
-            R.string.round_remaining, game.remainingSeconds / 60, game.remainingSeconds % 60
-        ), style = MaterialTheme.typography.titleLarge)
-        if (game.pulse) Text(stringResource(R.string.pulse_active), color = MaterialTheme.colorScheme.primary)
-    } else if (!game.waiting) {
-        val result = when (game.winner) {
-            "hunters" -> R.string.hunter_wins
-            "runners" -> R.string.runners_win
-            else -> R.string.round_cancelled
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        val heading = when {
+            missing -> R.string.room_not_found
+            game?.playing == true -> R.string.round_playing
+            game?.ended == true -> R.string.round_finished
+            else -> R.string.room_heading
         }
-        Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
-    }
+        Text(stringResource(heading), style = MaterialTheme.typography.headlineLarge)
+        if (networkError) Text(stringResource(R.string.reconnecting), color = MaterialTheme.colorScheme.error)
+        error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+        sharing.error?.takeIf { sharing.code == session.code && it != error }?.let {
+            Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+        }
+        if (missing) {
+            TextButton(onClick = onExit) { Text(stringResource(R.string.back_home)) }
+            return@Column
+        }
+        if (game == null) {
+            if (!networkError) Text(stringResource(R.string.loading_lobby))
+            TextButton(onClick = { confirm = "leave" }) { Text(stringResource(R.string.back_home)) }
+            return@Column
+        }
 
-    Text(stringResource(R.string.players_count, game.players.size), style = MaterialTheme.typography.titleLarge)
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        val me = game.players.firstOrNull { it.isMe }
+        if (game.ended) {
+            val result = if (game.winner == "hunters") R.string.hunter_wins else R.string.round_cancelled
+            Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
+        } else if (game.playing) {
+            if (visibleReveal != null) {
+                Text(stringResource(R.string.pulse_active), color = MaterialTheme.colorScheme.primary)
+            }
+            if (me?.caught != null) Text(stringResource(
+                if (me.caught == "outside") R.string.eliminated_outside else R.string.eliminated
+            ))
+            game.outsideSeconds?.takeIf { me?.caught == null }?.let { seconds ->
+                Text(
+                    stringResource(R.string.outside_countdown, (120 - seconds).coerceAtLeast(0)),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            RoundMap(
+                zone = game.zone, players = if (visibleReveal != null) game.players else emptyList(),
+                focus = null, darkTiles = darkMap, onSelect = null, modifier = Modifier.height(420.dp)
+            )
+        }
+
+        Text(stringResource(R.string.players_count, game.players.size), style = MaterialTheme.typography.titleLarge)
         game.players.forEach { player ->
             val role = stringResource(if (player.isHost) R.string.hunter else R.string.runner)
-            val playerName = player.nickname.ifBlank { stringResource(R.string.default_player) }
-            val description = when {
-                player.caught -> R.string.player_caught_line
-                player.isMe -> R.string.player_me_line
+            val name = if (player.isMe) stringResource(R.string.self_name, player.nickname) else player.nickname
+            val caption = when {
+                player.caught == "outside" -> R.string.player_outside_line
+                player.caught != null -> R.string.player_caught_line
+                game.waiting && !player.ready -> R.string.player_waiting_gps
                 else -> R.string.player_line
             }
-            Text(stringResource(description, playerName, role), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(caption, name, role), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
+        if (game.waiting) {
+            OutlinedButton(onClick = { inviteOpen = !inviteOpen }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(if (inviteOpen) R.string.hide_invitation else R.string.open_invitation))
+            }
+            if (inviteOpen) invitation()
+        }
 
-    val canChoose = game.waiting && game.isHost
-    val radius = draftRadius ?: game.zone?.radius ?: 250
-    val center = draftCenter ?: game.zone?.center
-    if (canChoose || game.zone != null) {
-        if (canChoose) {
-            Text(stringResource(R.string.zone_edit), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.zone_hint))
-        }
-        RoundMap(
-            zone = center?.let { GameZone(it, radius) },
-            players = game.players,
-            focus = mapFocus,
-            darkTiles = darkMap,
-            onSelect = if (canChoose && !busy) { point ->
-                draftCenter = point
-                mapFocus = point
-            } else null
-        )
-        if (canChoose) {
-            Text(stringResource(R.string.zone_radius, radius))
-            Slider(
-                value = radius.toFloat(), onValueChange = { draftRadius = it.roundToInt() },
-                valueRange = 100f..1000f, steps = 17, enabled = !busy
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { requestLocation(false) }, enabled = !locating,
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(if (locating) R.string.locating else R.string.focus_map)) }
-                Button(
-                    onClick = { center?.let { act("zone", it.toJson().put("radius", radius)) } },
-                    enabled = center != null && !busy,
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.save_zone)) }
+        if (!game.ended && me?.caught == null) {
+            if (isSharing) {
+                val label = when {
+                    me?.ready != true -> R.string.gps_preparing
+                    game.waiting -> R.string.gps_ready
+                    else -> R.string.location_notification_title
+                }
+                Text(stringResource(label), color = MaterialTheme.colorScheme.secondary)
+                if (game.waiting) {
+                    TextButton(onClick = { GameLocationService.stop(context, session.code) }) {
+                        Text(stringResource(R.string.stop_location))
+                    }
+                }
+            } else {
+                OutlinedButton(onClick = { showConsent = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.prepare_gps))
+                }
             }
         }
-    }
+        if (error == R.string.notification_required || error == R.string.precise_gps_required) {
+            TextButton(onClick = {
+                context.startActivity(if (error == R.string.notification_required) notificationSettings(context)
+                    else applicationSettings(context))
+            }) { Text(stringResource(R.string.open_phone_settings)) }
+        }
 
-    if (game.waiting) {
-        if (game.isHost) {
+        if (game.waiting && game.isHost) {
+            OutlinedButton(
+                onClick = { editing = true; error = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(if (game.zone.isEmpty()) R.string.draw_zone else R.string.change_zone)) }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.reveal_frequency, game.intervalMinutes), modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes - 1)) },
+                    enabled = !busy && game.intervalMinutes > 2
+                ) { Text(stringResource(R.string.reduce_interval)) }
+                OutlinedButton(
+                    onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes + 1)) },
+                    enabled = !busy && game.intervalMinutes < 15
+                ) { Text(stringResource(R.string.increase_interval)) }
+            }
+            val groupReady = game.players.size >= 2 && game.players.all { it.ready }
             Button(
-                onClick = { act("start") },
-                enabled = !busy && game.zone != null && game.players.size >= 2 &&
-                    draftCenter == null && draftRadius == null,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                onClick = { act("start") }, enabled = !busy && game.zone.size >= 3 && groupReady,
+                modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.start_round)) }
-            if (game.zone == null || game.players.size < 2) Text(stringResource(R.string.start_requirement))
-        } else {
+            if (game.zone.isEmpty() || game.players.size < 2) Text(stringResource(R.string.start_requirement))
+            else if (!groupReady) Text(stringResource(R.string.gps_start_requirement))
+        } else if (game.waiting) {
             Text(stringResource(R.string.waiting_for_host))
         }
-        val allowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
-        if (!allowed) {
-            TextButton(onClick = {
-                if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else openNotificationSettings(context)
-            }) { Text(stringResource(R.string.allow_notifications)) }
-        }
-    }
-    if (game.playing) {
-        Text(stringResource(R.string.location_explanation_short))
-        if (isSharing) {
-            OutlinedButton(
-                onClick = { GameLocationService.stop(context, session.code) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.stop_location)) }
-        } else if (game.players.none { it.isMe && it.caught }) {
-            OutlinedButton(
-                onClick = { showConsent = true }, modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.share_location)) }
-        }
-        if (error == R.string.notification_required) {
-            TextButton(onClick = { openNotificationSettings(context) }) {
-                Text(stringResource(R.string.open_notifications_settings))
-            }
-        }
-        if (game.isHost || game.players.none { it.isMe && it.caught }) {
+
+        if (game.playing && (game.isHost || me?.caught == null)) {
             TextButton(
                 onClick = { confirm = if (game.isHost) "finish" else "caught" }, enabled = !busy
             ) { Text(stringResource(if (game.isHost) R.string.finish_round else R.string.confirm_caught)) }
         }
-    }
-    TextButton(onClick = { confirm = "leave" }, enabled = !busy) {
-        Text(stringResource(R.string.leave_lobby))
+        TextButton(
+            onClick = { if (game.ended) onExit() else confirm = "leave" }, enabled = !busy
+        ) { Text(stringResource(if (game.ended) R.string.back_home else R.string.leave_lobby)) }
     }
 
     if (showConsent) {
         AlertDialog(
             onDismissRequest = { showConsent = false },
-            title = { Text(stringResource(R.string.share_location)) },
+            title = { Text(stringResource(R.string.prepare_gps)) },
             text = { Text(stringResource(R.string.location_consent)) },
             confirmButton = {
                 Button(onClick = {
                     showConsent = false
-                    requestLocation(true)
-                }) { Text(stringResource(R.string.share_location)) }
+                    pendingLocation = true
+                    if (context.hasPreciseGameLocation()) withNotice()
+                    else location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text(stringResource(R.string.prepare_gps)) }
             },
             dismissButton = { TextButton(onClick = { showConsent = false }) { Text(stringResource(R.string.cancel_join)) } }
         )
@@ -371,25 +368,65 @@ internal fun RoundLobby(
         val message = when (action) {
             "finish" -> R.string.finish_confirmation
             "caught" -> R.string.caught_confirmation
-            else -> if (game.isHost && game.playing) R.string.finish_confirmation else R.string.leave_confirmation
+            else -> if (game?.isHost == true && game.playing) R.string.finish_confirmation else R.string.leave_confirmation
         }
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(stringResource(title)) },
             text = { Text(stringResource(message)) },
-            confirmButton = {
-                Button(onClick = { confirm = null; act(action) }) { Text(stringResource(title)) }
-            },
+            confirmButton = { Button(onClick = { confirm = null; act(action) }) { Text(stringResource(title)) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel_join)) } }
         )
     }
 }
 
-private fun openNotificationSettings(context: Context) {
-    val intent = if (Build.VERSION.SDK_INT >= 26) {
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-    } else {
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+@Composable
+private fun ZoneEditor(
+    startingZone: List<MapPoint>,
+    darkMap: Boolean,
+    busy: Boolean,
+    error: Int?,
+    modifier: Modifier,
+    onCancel: () -> Unit,
+    onSave: (List<MapPoint>) -> Unit
+) {
+    val context = LocalContext.current
+    var flattened by rememberSaveable {
+        mutableStateOf(startingZone.flatMap { listOf(it.latitude, it.longitude) }.toDoubleArray())
     }
-    context.startActivity(intent)
+    val points = flattened.asList().chunked(2).map { MapPoint(it[0], it[1]) }
+    var focus by remember { mutableStateOf<MapPoint?>(null) }
+    LaunchedEffect(Unit) {
+        if (startingZone.isEmpty() && context.hasGameLocationPermission()) {
+            val point = withTimeoutOrNull(5_000) { currentMapPoint(context) }
+            if (flattened.isEmpty()) focus = point
+        }
+    }
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(stringResource(R.string.draw_zone), style = MaterialTheme.typography.headlineLarge)
+        Text(stringResource(R.string.polygon_hint, points.size))
+        error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+        RoundMap(
+            zone = points, players = emptyList(), focus = focus, darkTiles = darkMap,
+            onSelect = if (!busy && points.size < 40) { point ->
+                flattened += doubleArrayOf(point.latitude, point.longitude)
+            } else null,
+            modifier = Modifier.weight(1f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.cancel_join)) }
+            TextButton(
+                onClick = { flattened = flattened.copyOf(flattened.size - 2) },
+                enabled = !busy && points.isNotEmpty()
+            ) { Text(stringResource(R.string.undo_vertex)) }
+        }
+        Button(
+            onClick = { onSave(points) }, enabled = !busy && points.size >= 3, modifier = Modifier.fillMaxWidth()
+        ) { Text(stringResource(R.string.save_zone)) }
+    }
 }
