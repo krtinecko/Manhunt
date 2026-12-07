@@ -22,6 +22,10 @@ Skript používá JDK z Android Studia ve výchozí instalační složce Windows
 
 ## Supabase
 
-Pro multiplayer je založený [vývojový projekt Manhunt v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd) v regionu Frankfurt (`eu-central-1`). Android aplikaci lze zatím sestavit a spustit samostatně.
+Android se připojuje k [vývojovému projektu Manhunt v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd) v regionu Frankfurt (`eu-central-1`).
 
-Při zapojení klienta použij URL projektu a jeho veřejný klíč `sb_publishable_…`. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server. [Dokumentace Supabase pro Android a Kotlin](https://supabase.com/docs/guides/getting-started/quickstarts/kotlin)
+1. V Supabase otevři **Connect** a zkopíruj veřejný klíč s předponou `sb_publishable_`.
+2. Do `local.properties` v kořeni projektu přidej řádek `SUPABASE_PUBLISHABLE_KEY=sb_publishable_…` a nahraď ukázkovou hodnotu zkopírovaným klíčem. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server.
+3. V Android Studiu spusť aplikaci a stiskni **Ověřit připojení**. Aplikace načte přes HTTPS veřejná nastavení Supabase Auth. Po úspěchu zobrazí „Připojení k Supabase funguje.“
+
+Bez klíče sestavení projde a aplikace zobrazí pokyn k nastavení. [Dokumentace Supabase k API klíčům](https://supabase.com/docs/guides/api/api-keys)

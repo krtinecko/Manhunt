@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Manhunt</string>
+    <string name="supabase_check">Ověřit připojení</string>
+    <string name="supabase_ready">Ověř připojení k projektu Manhunt v Supabase.</string>
+    <string name="supabase_missing_key">Přidej veřejný klíč Supabase do souboru local.properties podle README.</string>
+    <string name="supabase_checking">Ověřuji připojení k Supabase…</string>
+    <string name="supabase_connected">Připojení k Supabase funguje.</string>
+    <string name="supabase_unreachable">Připojení se nepodařilo. Zkontroluj internet a veřejný klíč a zkus to znovu.</string>
 </resources>
