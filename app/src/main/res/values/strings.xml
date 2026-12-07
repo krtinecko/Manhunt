@@ -1,13 +1,15 @@
 <resources>
     <string name="app_name">Manhunt</string>
     <string name="supabase_missing_key">Přidej veřejný klíč Supabase do souboru local.properties podle README.</string>
-    <string name="rooms_home_description">Založ soukromou místnost pro kamarády nebo se připoj jejich kódem.</string>
+    <string name="rooms_home_description">Venkovní honička pro partu kamarádů.</string>
     <string name="create_room">Vytvořit místnost</string>
     <string name="creating_room">Vytvářím místnost…</string>
     <string name="join_room">Připojit se kódem</string>
     <string name="joining_room">Připojuji se…</string>
     <string name="confirm_join">Připojit se</string>
+    <string name="cancel_join">Zrušit</string>
     <string name="room_heading">Herní místnost</string>
+    <string name="room_invite_description">Do místnosti se může připojit každý, kdo má platný kód.</string>
     <string name="room_invite_label">Kód místnosti</string>
     <string name="room_code_hint">Zadej 16 znaků. Pomlčky můžeš vynechat.</string>
     <string name="room_expiration">Pozvánka platí 2 hodiny od vytvoření místnosti.</string>
