@@ -26,6 +26,8 @@ Android se připojuje k [vývojovému projektu Manhunt v Supabase](https://supab
 
 1. V Supabase otevři **Connect** a zkopíruj veřejný klíč s předponou `sb_publishable_`.
 2. Do `local.properties` v kořeni projektu přidej řádek `SUPABASE_PUBLISHABLE_KEY=sb_publishable_…` a nahraď ukázkovou hodnotu zkopírovaným klíčem. Klíč `service_role` a klíče začínající `sb_secret_` patří pouze na server.
-3. V Android Studiu spusť aplikaci a stiskni **Ověřit připojení**. Aplikace načte přes HTTPS veřejná nastavení Supabase Auth. Po úspěchu zobrazí „Připojení k Supabase funguje.“
+3. V Android Studiu spusť aplikaci a stiskni **Vytvořit místnost**. Aplikace zobrazí pozvánku, kterou můžeš poslat druhému hráči. Ten vybere **Připojit se kódem** a zadá stejný kód.
 
 Bez klíče sestavení projde a aplikace zobrazí pokyn k nastavení. [Dokumentace Supabase k API klíčům](https://supabase.com/docs/guides/api/api-keys)
+
+Pozvánka platí dvě hodiny od vytvoření místnosti. Přístup k místnosti má hráč s pozvánkou. Tato verze ukládá kód, platnost místnosti a náhodné identifikátory účastníků. Kód databázových funkcí je v `supabase/migrations`.
