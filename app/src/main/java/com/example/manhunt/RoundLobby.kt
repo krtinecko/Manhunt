@@ -6,22 +6,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -194,7 +203,9 @@ internal fun RoundLobby(
     }
 
     BackHandler {
-        if (editing && !busy) {
+        if (inviteOpen) {
+            inviteOpen = false
+        } else if (editing && !busy) {
             editing = false
             error = null
         } else if (missing || game?.ended == true) onExit()
@@ -213,164 +224,205 @@ internal fun RoundLobby(
         return
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        val heading = when {
-            missing -> R.string.room_not_found
-            game?.playing == true -> R.string.round_playing
-            game?.ended == true -> R.string.round_finished
-            else -> R.string.room_heading
-        }
-        Text(stringResource(heading), style = MaterialTheme.typography.headlineLarge)
-        if (networkError) Text(stringResource(R.string.reconnecting), color = MaterialTheme.colorScheme.error)
-        error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-        sharing.error?.takeIf { sharing.code == session.code && it != error }?.let {
-            Text(stringResource(it), color = MaterialTheme.colorScheme.error)
-        }
-        if (missing) {
-            TextButton(onClick = onExit) { Text(stringResource(R.string.back_home)) }
-            return@Column
-        }
-        if (game == null) {
-            if (!networkError) Text(stringResource(R.string.loading_lobby))
-            TextButton(onClick = { confirm = "leave" }) { Text(stringResource(R.string.back_home)) }
-            return@Column
-        }
+    val waitingHost = !missing && game?.waiting == true && game.isHost
+    val startHint = when {
+        !waitingHost -> null
+        game.zone.size < 3 -> R.string.lobby_start_zone
+        game.players.size < 2 -> R.string.lobby_start_players
+        game.players.none { it.isHunter } || game.players.all { it.isHunter } -> R.string.teams_start_requirement
+        game.players.any { !it.ready } -> R.string.gps_start_requirement
+        else -> null
+    }
 
-        val me = game.players.firstOrNull { it.isMe }
-        if (game.ended) {
-            val result = if (game.winner == "hunters") R.string.hunter_wins else R.string.round_cancelled
-            Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
-        } else if (game.playing) {
-            val showSnapshot = game.isHunter && visibleReveal != null && visibleReveal == game.reveal
-            if (showSnapshot) {
-                Text(stringResource(R.string.pulse_active), color = MaterialTheme.colorScheme.primary)
+    Column(modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) body@{
+            val heading = when {
+                missing -> R.string.room_not_found
+                game?.playing == true -> R.string.round_playing
+                game?.ended == true -> R.string.round_finished
+                else -> R.string.room_heading
             }
-            if (me?.caught != null) Text(stringResource(
-                if (me.caught == "outside") R.string.eliminated_outside else R.string.eliminated
-            ))
-            game.outsideSeconds?.takeIf { me?.caught == null }?.let { seconds ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    stringResource(R.string.outside_countdown, (120 - seconds).coerceAtLeast(0)),
-                    color = MaterialTheme.colorScheme.error
+                    stringResource(heading), style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.semantics { heading() }
                 )
-            }
-            RoundMap(
-                zone = game.zone,
-                players = if (showSnapshot) game.players.filterNot { it.isHunter } else emptyList(),
-                onSelect = null, modifier = Modifier.height(420.dp)
-            )
-        }
-
-        Text(stringResource(R.string.players_count, game.players.size), style = MaterialTheme.typography.titleLarge)
-        game.players.forEach { player ->
-            val role = stringResource(if (player.isHunter) R.string.hunter else R.string.runner)
-            val name = if (player.isMe) stringResource(R.string.self_name, player.nickname) else player.nickname
-            val caption = when {
-                player.caught == "outside" -> R.string.player_outside_line
-                player.caught != null -> R.string.player_caught_line
-                game.waiting && !player.ready -> R.string.player_waiting_gps
-                else -> R.string.player_line
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    stringResource(caption, name, role),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                if (game.waiting && game.isHost) {
-                    val roleAction = if (player.isHunter) R.string.choose_runner else R.string.choose_hunter
-                    TextButton(
-                        onClick = {
-                            act("role", JSONObject().put("player_id", player.id)
-                                .put("role", if (player.isHunter) "runner" else "hunter"))
-                        },
-                        enabled = !busy && player.id.isNotEmpty()
-                    ) { Text(stringResource(roleAction)) }
+                if (game?.waiting == true && !missing) {
+                    Text(
+                        stringResource(if (game.isHost) R.string.lobby_host_status else R.string.waiting_for_host),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
-        }
-        if (game.waiting) {
-            OutlinedButton(onClick = { inviteOpen = !inviteOpen }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (inviteOpen) R.string.hide_invitation else R.string.open_invitation))
+            if (networkError) Text(stringResource(R.string.reconnecting), color = MaterialTheme.colorScheme.error)
+            error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+            sharing.error?.takeIf { sharing.code == session.code && it != error }?.let {
+                Text(stringResource(it), color = MaterialTheme.colorScheme.error)
             }
-            if (inviteOpen) invitation()
-        }
+            if (missing) {
+                TextButton(onClick = onExit) { Text(stringResource(R.string.back_home)) }
+                return@body
+            }
+            if (game == null) {
+                if (!networkError) Text(stringResource(R.string.loading_lobby))
+                TextButton(onClick = { confirm = "leave" }) { Text(stringResource(R.string.back_home)) }
+                return@body
+            }
 
-        if (!game.ended && me?.caught == null) {
-            if (isSharing) {
-                val label = when {
-                    me?.ready != true -> R.string.gps_preparing
-                    game.waiting -> R.string.gps_ready
-                    else -> R.string.location_notification_title
+            val me = game.players.firstOrNull { it.isMe }
+            if (game.ended) {
+                val result = if (game.winner == "hunters") R.string.hunter_wins else R.string.round_cancelled
+                Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
+            } else if (game.playing) {
+                val showSnapshot = game.isHunter && visibleReveal != null && visibleReveal == game.reveal
+                if (showSnapshot) {
+                    Text(stringResource(R.string.pulse_active), color = MaterialTheme.colorScheme.primary)
                 }
-                Text(stringResource(label), color = MaterialTheme.colorScheme.secondary)
-                if (game.waiting) {
-                    TextButton(onClick = { GameLocationService.stop(context, session.code) }) {
-                        Text(stringResource(R.string.stop_location))
+                if (me?.caught != null) Text(stringResource(
+                    if (me.caught == "outside") R.string.eliminated_outside else R.string.eliminated
+                ))
+                game.outsideSeconds?.takeIf { me?.caught == null }?.let { seconds ->
+                    Text(
+                        stringResource(R.string.outside_countdown, (120 - seconds).coerceAtLeast(0)),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                RoundMap(
+                    zone = game.zone,
+                    players = if (showSnapshot) game.players.filterNot { it.isHunter } else emptyList(),
+                    onSelect = null, modifier = Modifier.height(420.dp)
+                )
+            }
+
+            if (game.waiting) {
+                LobbySection(stringResource(R.string.lobby_invitation)) {
+                    Text(
+                        session.code.chunked(4).joinToString("-"),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FilledTonalButton(onClick = { inviteOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.open_invitation))
                     }
                 }
-            } else {
-                OutlinedButton(onClick = { showConsent = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.prepare_gps))
+            }
+
+            if (!game.ended && me?.caught == null) {
+                LobbySection(stringResource(R.string.lobby_location)) {
+                    if (isSharing) {
+                        val label = when {
+                            me?.ready != true -> R.string.gps_preparing
+                            game.waiting -> R.string.gps_ready
+                            else -> R.string.location_notification_title
+                        }
+                        Text(stringResource(label), color = MaterialTheme.colorScheme.secondary)
+                        if (game.waiting) {
+                            TextButton(onClick = { GameLocationService.stop(context, session.code) }) {
+                                Text(stringResource(R.string.stop_location))
+                            }
+                        }
+                    } else {
+                        OutlinedButton(onClick = { showConsent = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.prepare_gps))
+                        }
+                    }
+                }
+            }
+            if (error == R.string.notification_required || error == R.string.precise_gps_required) {
+                TextButton(onClick = {
+                    context.startActivity(if (error == R.string.notification_required) notificationSettings(context)
+                        else applicationSettings(context))
+                }) { Text(stringResource(R.string.open_phone_settings)) }
+            }
+
+            LobbySection(stringResource(R.string.players_count, game.players.size)) {
+                if (game.waiting) {
+                    Text(
+                        stringResource(R.string.lobby_ready_count, game.players.count { it.ready }, game.players.size),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                game.players.forEachIndexed { index, player ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    LobbyPlayer(
+                        player = player, waiting = game.waiting, canAssign = waitingHost, busy = busy,
+                        onChangeRole = {
+                            act("role", JSONObject().put("player_id", player.id)
+                                .put("role", if (player.isHunter) "runner" else "hunter"))
+                        }
+                    )
+                }
+            }
+
+            if (waitingHost) {
+                LobbySection(stringResource(R.string.lobby_settings)) {
+                    OutlinedButton(
+                        onClick = { editing = true; error = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(if (game.zone.isEmpty()) R.string.draw_zone else R.string.change_zone)) }
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.reveal_frequency, game.intervalMinutes), modifier = Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes - 1)) },
+                            enabled = !busy && game.intervalMinutes > 2
+                        ) { Text(stringResource(R.string.reduce_interval)) }
+                        OutlinedButton(
+                            onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes + 1)) },
+                            enabled = !busy && game.intervalMinutes < 15
+                        ) { Text(stringResource(R.string.increase_interval)) }
+                    }
+                }
+            }
+
+            if (game.playing && !game.isHunter && me?.caught == null) {
+                TextButton(
+                    onClick = { confirm = "caught" }, enabled = !busy
+                ) { Text(stringResource(R.string.confirm_caught)) }
+            }
+            if (game.playing && game.isHost) {
+                TextButton(onClick = { confirm = "finish" }, enabled = !busy) {
+                    Text(stringResource(R.string.finish_round))
+                }
+            }
+            TextButton(
+                onClick = { if (game.ended) onExit() else confirm = "leave" }, enabled = !busy
+            ) { Text(stringResource(if (game.ended) R.string.back_home else R.string.leave_lobby)) }
+        }
+        if (waitingHost) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    startHint?.let {
+                        Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(
+                        onClick = { act("start") }, enabled = !busy && startHint == null,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                    ) { Text(stringResource(R.string.start_round)) }
                 }
             }
         }
-        if (error == R.string.notification_required || error == R.string.precise_gps_required) {
-            TextButton(onClick = {
-                context.startActivity(if (error == R.string.notification_required) notificationSettings(context)
-                    else applicationSettings(context))
-            }) { Text(stringResource(R.string.open_phone_settings)) }
-        }
+    }
 
-        if (game.waiting && game.isHost) {
-            OutlinedButton(
-                onClick = { editing = true; error = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(if (game.zone.isEmpty()) R.string.draw_zone else R.string.change_zone)) }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.reveal_frequency, game.intervalMinutes), modifier = Modifier.weight(1f))
-                OutlinedButton(
-                    onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes - 1)) },
-                    enabled = !busy && game.intervalMinutes > 2
-                ) { Text(stringResource(R.string.reduce_interval)) }
-                OutlinedButton(
-                    onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes + 1)) },
-                    enabled = !busy && game.intervalMinutes < 15
-                ) { Text(stringResource(R.string.increase_interval)) }
+    if (inviteOpen && game?.waiting == true && !editing && !missing) {
+        AlertDialog(
+            onDismissRequest = { inviteOpen = false },
+            title = { Text(stringResource(R.string.lobby_invitation)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) { invitation() }
+            },
+            confirmButton = {
+                TextButton(onClick = { inviteOpen = false }) { Text(stringResource(R.string.close_dialog)) }
             }
-            val groupReady = game.players.size >= 2 && game.players.all { it.ready }
-            val teamsReady = game.players.any { it.isHunter } && game.players.any { !it.isHunter }
-            Button(
-                onClick = { act("start") }, enabled = !busy && game.zone.size >= 3 && groupReady && teamsReady,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.start_round)) }
-            if (game.zone.isEmpty() || game.players.size < 2) Text(stringResource(R.string.start_requirement))
-            else if (!teamsReady) Text(stringResource(R.string.teams_start_requirement))
-            else if (!groupReady) Text(stringResource(R.string.gps_start_requirement))
-        } else if (game.waiting) {
-            Text(stringResource(R.string.waiting_for_host))
-        }
-
-        if (game.playing && !game.isHunter && me?.caught == null) {
-            TextButton(
-                onClick = { confirm = "caught" }, enabled = !busy
-            ) { Text(stringResource(R.string.confirm_caught)) }
-        }
-        if (game.playing && game.isHost) {
-            TextButton(onClick = { confirm = "finish" }, enabled = !busy) {
-                Text(stringResource(R.string.finish_round))
-            }
-        }
-        TextButton(
-            onClick = { if (game.ended) onExit() else confirm = "leave" }, enabled = !busy
-        ) { Text(stringResource(if (game.ended) R.string.back_home else R.string.leave_lobby)) }
+        )
     }
 
     if (showConsent) {
@@ -408,6 +460,62 @@ internal fun RoundLobby(
             confirmButton = { Button(onClick = { confirm = null; act(action) }) { Text(stringResource(title)) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel_join)) } }
         )
+    }
+}
+
+@Composable
+private fun LobbySection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LobbyPlayer(
+    player: RoundPlayer, waiting: Boolean, canAssign: Boolean, busy: Boolean, onChangeRole: () -> Unit
+) {
+    val role = stringResource(if (player.isHunter) R.string.hunter else R.string.runner)
+    val name = if (player.isMe) stringResource(R.string.self_name, player.nickname) else player.nickname
+    val status = when {
+        player.caught == "outside" -> R.string.lobby_outside
+        player.caught == "left" -> R.string.lobby_player_left
+        player.caught != null -> R.string.lobby_caught
+        waiting && player.ready -> R.string.lobby_gps_ready
+        waiting -> R.string.lobby_waiting_gps
+        else -> null
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                role, style = MaterialTheme.typography.labelLarge,
+                color = if (player.isHunter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+            )
+            status?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (canAssign) {
+            OutlinedButton(
+                onClick = onChangeRole, enabled = !busy && player.id.isNotEmpty(),
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
+                Text(stringResource(if (player.isHunter) R.string.choose_runner else R.string.choose_hunter))
+            }
+        }
     }
 }
 

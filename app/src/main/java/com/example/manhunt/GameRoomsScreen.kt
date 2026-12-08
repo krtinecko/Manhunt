@@ -160,11 +160,10 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TextButton(onClick = { homeDialog = "rules" }) { Text(stringResource(R.string.rules_title)) }
-                TextButton(onClick = { homeDialog = "feedback" }) { Text(stringResource(R.string.feedback_title)) }
+                HomeAction(R.string.rules_title, { homeDialog = "rules" }, Modifier.weight(1f))
+                HomeAction(R.string.feedback_title, { homeDialog = "feedback" }, Modifier.weight(1f))
             }
             Button(
                 onClick = { openRoom { GameRooms.create(playerToken, nickname) } },
@@ -251,12 +250,12 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
     }
 
     homeDialog?.let { page ->
-        var draft by rememberSaveable(page) { mutableStateOf(if (page == "profile") nickname else "") }
-        val title = when (page) {
-            "profile" -> R.string.profile_title
-            "feedback" -> R.string.feedback_title
-            else -> R.string.rules_title
+        if (page == "feedback") {
+            FeedbackDialog(onClose = { homeDialog = null })
+            return@let
         }
+        var draft by rememberSaveable(page) { mutableStateOf(if (page == "profile") nickname else "") }
+        val title = if (page == "profile") R.string.profile_title else R.string.rules_title
         AlertDialog(
             onDismissRequest = { homeDialog = null },
             title = { Text(stringResource(title)) },
@@ -267,9 +266,9 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(
                             value = draft,
-                            onValueChange = { draft = it.take(if (page == "profile") 20 else 1000) },
-                            singleLine = page == "profile",
-                            label = { Text(stringResource(if (page == "profile") R.string.nickname else R.string.feedback_message)) }
+                            onValueChange = { draft = it.take(20) },
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.nickname)) }
                         )
                     }
                 }
@@ -280,20 +279,11 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
                         if (page == "profile") {
                             nickname = draft.trim().filterNot(Char::isISOControl)
                             profile.edit { putString("nickname", nickname) }
-                        } else if (page == "feedback") {
-                            val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT, draft.trim())
-                            context.startActivity(Intent.createChooser(intent, null))
                         }
                         homeDialog = null
-                    },
-                    enabled = page != "feedback" || draft.isNotBlank()
+                    }
                 ) {
-                    Text(stringResource(when (page) {
-                        "profile" -> R.string.save_profile
-                        "feedback" -> R.string.share_feedback
-                        else -> R.string.close_rules
-                    }))
+                    Text(stringResource(if (page == "profile") R.string.save_profile else R.string.close_rules))
                 }
             },
             dismissButton = {

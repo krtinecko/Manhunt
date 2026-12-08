@@ -25,7 +25,13 @@
     <string name="close_rules">Rozumím</string>
     <string name="feedback_title">Zpětná vazba</string>
     <string name="feedback_message">Co chceš popsat?</string>
-    <string name="share_feedback">Sdílet zprávu</string>
+    <string name="feedback_description">Popiš chybu nebo napiš nápad. Zprávu si přečte správce Manhuntu.</string>
+    <string name="feedback_length">%1$d / 1000</string>
+    <string name="send_feedback">Odeslat zprávu</string>
+    <string name="feedback_sending">Odesílám…</string>
+    <string name="feedback_sent">Díky, zpráva byla odeslána.</string>
+    <string name="feedback_failed">Zprávu se nepodařilo odeslat. Zkus to znovu.</string>
+    <string name="close_dialog">Zavřít</string>
     <string name="invite_qr">QR pozvánka do místnosti</string>
     <string name="scan_room_code">Naskenovat QR pozvánku</string>
     <string name="room_invalid_qr">Tento QR kód neobsahuje pozvánku do Manhuntu.</string>
@@ -35,8 +41,6 @@
     <string name="players_count">Hráči (%1$d)</string>
     <string name="hunter">lovec</string>
     <string name="runner">štvanec</string>
-    <string name="player_line">%1$s · %2$s</string>
-    <string name="player_caught_line">%1$s · %2$s (chycený)</string>
     <string name="round_map">Mapa herní zóny</string>
     <string name="focus_map">Moje poloha</string>
 
@@ -77,7 +81,6 @@
     <string name="allow_gps">Povolit přesnou polohu</string>
     <string name="open_map">Pokračovat na mapu</string>
     <string name="open_invitation">Zobrazit pozvánku</string>
-    <string name="hide_invitation">Skrýt pozvánku</string>
     <string name="prepare_gps">Připravit GPS</string>
     <string name="gps_ready">GPS je připravená</string>
     <string name="gps_preparing">Čekám na signál GPS…</string>
@@ -99,11 +102,21 @@
     <string name="eliminated">V tomto kole jsi vyřazen(a).</string>
     <string name="outside_countdown">Jsi mimo zónu. Na bezpečný návrat zbývá %1$d s.</string>
     <string name="self_name">%1$s (ty)</string>
-    <string name="player_outside_line">%1$s · %2$s (mimo zónu)</string>
-    <string name="player_waiting_gps">%1$s · %2$s (čeká na GPS)</string>
     <string name="map_location_unavailable">Telefon zatím nedodal polohu. Zkus to znovu venku.</string>
     <string name="map_location_permission">Povol aplikaci polohu. Tlačítkem můžeš otevřít nastavení.</string>
     <string name="choose_hunter">Zvolit lovcem</string>
     <string name="choose_runner">Zvolit štvancem</string>
     <string name="outside_notification">Vyřazení mimo herní zónu</string>
+    <string name="lobby_host_status">Připrav kolo jako hostitel</string>
+    <string name="lobby_invitation">Pozvánka</string>
+    <string name="lobby_location">Tvoje poloha</string>
+    <string name="lobby_settings">Nastavení kola</string>
+    <string name="lobby_ready_count">Připravená GPS u %1$d z %2$d hráčů</string>
+    <string name="lobby_start_zone">Ke startu nejdřív nakresli herní zónu.</string>
+    <string name="lobby_start_players">Ke startu potřebuješ aspoň dva hráče.</string>
+    <string name="lobby_outside">Vyřazen mimo zónu</string>
+    <string name="lobby_caught">Chycen</string>
+    <string name="lobby_player_left">Opustil hru</string>
+    <string name="lobby_gps_ready">GPS připravena</string>
+    <string name="lobby_waiting_gps">Čeká na GPS</string>
 </resources>

@@ -20,7 +20,7 @@ internal fun isRoomCode(code: String): Boolean = roomCodePattern.matches(code)
 internal class RoomNotFoundException : IOException()
 
 internal object GameRooms {
-    private val endpoint = URI("https://splncbwnkspdnlxwlokd.supabase.co/rest/v1/rpc/manhunt_round").toURL()
+    private const val dataApi = "https://splncbwnkspdnlxwlokd.supabase.co/rest/v1/"
 
     val isConfigured: Boolean
         get() = BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotEmpty()
@@ -31,46 +31,72 @@ internal object GameRooms {
     suspend fun join(code: String, playerToken: String, name: String): String =
         roomCode(request(code, playerToken, "join", JSONObject().put("name", name)))
 
+    suspend fun sendFeedback(id: String, message: String) {
+        val body = JSONObject().put("id", id).put("message", message)
+            .put("app_version", BuildConfig.VERSION_NAME)
+        post("player_feedback", body, prefer = "return=minimal") { connection ->
+            when (val status = connection.responseCode) {
+                HttpsURLConnection.HTTP_CREATED -> Unit
+                // The same submission ID may be retried if the first response was lost.
+                HttpsURLConnection.HTTP_CONFLICT -> {
+                    val error = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use {
+                        JSONObject(it.readText())
+                    }
+                    if (error?.optString("code") != "23505") throw IOException("Feedback conflict")
+                }
+                else -> throw IOException("Supabase returned HTTP $status")
+            }
+        }
+    }
+
     private fun roomCode(result: JSONObject): String {
         val code = result.optString("code")
         if (!isRoomCode(code)) throw IOException("Invalid room code in response")
         return code
     }
 
-    suspend fun request(code: String?, token: String, action: String, details: JSONObject): JSONObject =
-        withContext(Dispatchers.IO) {
-            val body = JSONObject().put("invite_code", code ?: JSONObject.NULL)
-                .put("player_token", token).put("action", action).put("details", details)
-            val sentAt = SystemClock.elapsedRealtime()
-            val connection = endpoint.openConnection() as HttpsURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 5_000
-                connection.readTimeout = 5_000
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                if (connection.responseCode != HttpsURLConnection.HTTP_OK) {
-                    throw IOException("Supabase returned HTTP ${connection.responseCode}")
-                }
-                val result = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
-                when (val error = result.optString("error")) {
-                    "room" -> throw RoomNotFoundException()
-                    "" -> {
-                        if (!result.isNull("reveal")) {
-                            val elapsed = SystemClock.elapsedRealtime() - sentAt
-                            result.put("reveal_ms", (result.optLong("reveal_ms") - elapsed).coerceIn(0L, 60_000L))
-                        }
-                        result
+    suspend fun request(code: String?, token: String, action: String, details: JSONObject): JSONObject {
+        val body = JSONObject().put("invite_code", code ?: JSONObject.NULL)
+            .put("player_token", token).put("action", action).put("details", details)
+        val sentAt = SystemClock.elapsedRealtime()
+        return post("rpc/manhunt_round", body) { connection ->
+            if (connection.responseCode != HttpsURLConnection.HTTP_OK) {
+                throw IOException("Supabase returned HTTP ${connection.responseCode}")
+            }
+            val result = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+            when (val error = result.optString("error")) {
+                "room" -> throw RoomNotFoundException()
+                "" -> {
+                    if (!result.isNull("reveal")) {
+                        val elapsed = SystemClock.elapsedRealtime() - sentAt
+                        result.put("reveal_ms", (result.optLong("reveal_ms") - elapsed).coerceIn(0L, 60_000L))
                     }
-                    else -> throw RoundActionException(error)
+                    result
                 }
-            } catch (error: JSONException) {
-                throw IOException("Invalid room response", error)
-            } finally {
-                connection.disconnect()
+                else -> throw RoundActionException(error)
             }
         }
+    }
+
+    private suspend fun <T> post(
+        path: String, body: JSONObject, prefer: String? = null, read: (HttpsURLConnection) -> T
+    ): T = withContext(Dispatchers.IO) {
+        val connection = URI(dataApi + path).toURL().openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            connection.setRequestProperty("Content-Type", "application/json")
+            prefer?.let { connection.setRequestProperty("Prefer", it) }
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            read(connection)
+        } catch (error: JSONException) {
+            throw IOException("Invalid Supabase response", error)
+        } finally {
+            connection.disconnect()
+        }
+    }
 }

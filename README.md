@@ -45,3 +45,7 @@ V kořeni projektu spusť sestavení, jednotkové testy a Android Lint příkaze
 ```
 
 Skript hledá JDK ve výchozí instalaci Android Studia. Pokud máš Studio jinde, nastav `JAVA_HOME` na jeho složku `jbr` nebo samostatné JDK 25. Sestavené ladicí APK najdeš v `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Zpětná vazba od hráčů
+
+Od verze 1.5 odešle tlačítko **Zpětná vazba** zprávu přímo do Supabase. Pro čtení otevři [tabulku player_feedback v administraci Manhuntu](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd/editor?schema=public). V **Table Editoru** vyber `player_feedback`. Každý řádek obsahuje zprávu, verzi aplikace a čas přijetí. Z aplikace je možné zprávy pouze odesílat.
