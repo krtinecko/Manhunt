@@ -17,6 +17,9 @@
     <string name="room_not_found">Místnost je nedostupná. Ověř kód a zjisti, jestli kolo už nezačalo.</string>
     <string name="room_network_error">Spojení se nepodařilo. Zkontroluj internet a zkus to znovu.</string>
     <string name="profile_title">Profil hráče</string>
+    <string name="change_nickname">Změnit jméno</string>
+    <string name="reopen_setup">Zobrazit průvodce znovu</string>
+    <string name="setup_replay_description">Tady si můžeš zkontrolovat oprávnění pro hru.</string>
     <string name="nickname">Přezdívka (max. 20 znaků)</string>
     <string name="save_profile">Uložit profil</string>
 

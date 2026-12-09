@@ -250,12 +250,53 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
     }
 
     homeDialog?.let { page ->
+        if (page == "profile") {
+            AlertDialog(
+                onDismissRequest = { homeDialog = null },
+                title = { Text(stringResource(R.string.profile_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { homeDialog = "rename" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.change_nickname)) }
+                        OutlinedButton(
+                            onClick = { homeDialog = "guide" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.reopen_setup)) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { homeDialog = null }) { Text(stringResource(R.string.close_dialog)) }
+                }
+            )
+            return@let
+        }
+        if (page == "guide") {
+            AlertDialog(
+                onDismissRequest = { homeDialog = null },
+                title = { Text(stringResource(R.string.setup_title)) },
+                text = {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(stringResource(R.string.setup_replay_description))
+                        SetupPermissions()
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { homeDialog = null }) { Text(stringResource(R.string.close_dialog)) }
+                }
+            )
+            return@let
+        }
         if (page == "feedback") {
             FeedbackDialog(onClose = { homeDialog = null })
             return@let
         }
-        var draft by rememberSaveable(page) { mutableStateOf(if (page == "profile") nickname else "") }
-        val title = if (page == "profile") R.string.profile_title else R.string.rules_title
+        var draft by rememberSaveable(page) { mutableStateOf(if (page == "rename") nickname else "") }
+        val title = if (page == "rename") R.string.change_nickname else R.string.rules_title
         AlertDialog(
             onDismissRequest = { homeDialog = null },
             title = { Text(stringResource(title)) },
@@ -276,14 +317,14 @@ internal fun GameRoomsScreen(modifier: Modifier = Modifier) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (page == "profile") {
+                        if (page == "rename") {
                             nickname = draft.trim().filterNot(Char::isISOControl)
                             profile.edit { putString("nickname", nickname) }
                         }
                         homeDialog = null
                     }
                 ) {
-                    Text(stringResource(if (page == "profile") R.string.save_profile else R.string.close_rules))
+                    Text(stringResource(if (page == "rename") R.string.save_profile else R.string.close_rules))
                 }
             },
             dismissButton = {

@@ -33,21 +33,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun PlayerSetup(initialName: String, onDone: (String) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf(initialName) }
-    var precise by rememberSaveable { mutableStateOf(context.hasPreciseGameLocation()) }
-    var notices by rememberSaveable { mutableStateOf(GameNotifications.canShowSharing(context)) }
-    val gps = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        precise = context.hasPreciseGameLocation()
-    }
-    val notification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        notices = GameNotifications.canShowSharing(context)
-    }
-    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        precise = context.hasPreciseGameLocation()
-        notices = GameNotifications.canShowSharing(context)
-    }
-
     Column(
         modifier = modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -62,6 +48,32 @@ internal fun PlayerSetup(initialName: String, onDone: (String) -> Unit, modifier
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
+        SetupPermissions()
+        Button(
+            onClick = { onDone(name.trim()) },
+            enabled = name.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+        ) { Text(stringResource(R.string.open_map)) }
+    }
+}
+
+@Composable
+internal fun SetupPermissions() {
+    val context = LocalContext.current
+    var precise by rememberSaveable { mutableStateOf(context.hasPreciseGameLocation()) }
+    var notices by rememberSaveable { mutableStateOf(GameNotifications.canShowSharing(context)) }
+    val gps = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        precise = context.hasPreciseGameLocation()
+    }
+    val notification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notices = GameNotifications.canShowSharing(context)
+    }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        precise = context.hasPreciseGameLocation()
+        notices = GameNotifications.canShowSharing(context)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(stringResource(R.string.setup_location), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.setup_gps_info))
         OutlinedButton(
@@ -81,11 +93,6 @@ internal fun PlayerSetup(initialName: String, onDone: (String) -> Unit, modifier
             enabled = !notices,
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(if (notices) R.string.permission_granted else R.string.allow_notifications)) }
-        Button(
-            onClick = { onDone(name.trim()) },
-            enabled = name.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-        ) { Text(stringResource(R.string.open_map)) }
     }
 }
 
