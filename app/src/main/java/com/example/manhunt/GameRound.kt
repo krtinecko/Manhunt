@@ -1,5 +1,6 @@
 package com.example.manhunt
 
+import android.os.SystemClock
 import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,6 +29,10 @@ internal data class RoundState(
     val status: String,
     val winner: String,
     val intervalMinutes: Int,
+    val runnersSeeCountdown: Boolean,
+    val huntStartsAt: Long?,
+    val nextRevealAt: Long?,
+    val revealEndsAt: Long?,
     val reveal: String?,
     val revealMillis: Long,
     val outsideSeconds: Int?,
@@ -42,12 +47,19 @@ internal data class RoundState(
         fun parse(json: JSONObject): RoundState {
             val players = json.optJSONArray("players") ?: throw IOException("Missing players")
             val vertices = json.optJSONArray("zone")
+            val now = SystemClock.elapsedRealtime()
+            fun deadline(field: String): Long? =
+                if (json.isNull(field)) null else now + json.optLong(field)
             return RoundState(
                 isHost = json.optBoolean("host"),
                 isHunter = json.optBoolean("hunter"),
                 status = json.optString("status"),
                 winner = json.optString("winner"),
                 intervalMinutes = json.optInt("interval", 5),
+                runnersSeeCountdown = json.optBoolean("runners_see_countdown"),
+                huntStartsAt = deadline("hunt_start_ms"),
+                nextRevealAt = deadline("next_reveal_ms"),
+                revealEndsAt = deadline("reveal_countdown_ms"),
                 reveal = if (json.isNull("reveal")) null else json.optString("reveal"),
                 revealMillis = json.optLong("reveal_ms"),
                 outsideSeconds = if (json.isNull("outside")) null else json.optInt("outside"),

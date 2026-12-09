@@ -67,9 +67,15 @@ internal object GameRooms {
             when (val error = result.optString("error")) {
                 "room" -> throw RoomNotFoundException()
                 "" -> {
+                    val elapsed = SystemClock.elapsedRealtime() - sentAt
                     if (!result.isNull("reveal")) {
-                        val elapsed = SystemClock.elapsedRealtime() - sentAt
                         result.put("reveal_ms", (result.optLong("reveal_ms") - elapsed).coerceIn(0L, 60_000L))
+                    }
+                    for (field in listOf("hunt_start_ms", "next_reveal_ms", "reveal_countdown_ms")) {
+                        if (!result.isNull(field)) {
+                            val delay = if (field == "hunt_start_ms") 0 else elapsed
+                            result.put(field, (result.optLong(field) - delay).coerceAtLeast(0))
+                        }
                     }
                     result
                 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,10 +26,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -72,10 +74,10 @@ internal fun RoundLobby(
     var showConsent by rememberSaveable(session.code) { mutableStateOf(false) }
     var confirm by rememberSaveable(session.code) { mutableStateOf<String?>(null) }
     var pendingLocation by rememberSaveable(session.code) { mutableStateOf(false) }
-    var visibleReveal by remember(session) { mutableStateOf<String?>(null) }
     val sharing by GameLocationService.sharing.collectAsState()
     val game = state
     val isSharing = sharing.code == session.code && sharing.running
+    val countdown = roundCountdown(game)
 
     fun update(next: RoundState) {
         val previous = state
@@ -155,16 +157,6 @@ internal fun RoundLobby(
         }
     }
 
-    LaunchedEffect(game?.isHunter, game?.reveal) {
-        val id = game?.reveal
-        val window = game?.revealMillis ?: 0L
-        visibleReveal = id?.takeIf { game?.isHunter == true && window > 0 }
-        if (visibleReveal != null) {
-            delay(window)
-            visibleReveal = null
-        }
-    }
-
     fun startTracking() {
         pendingLocation = false
         if (state?.ended == true) return
@@ -235,17 +227,19 @@ internal fun RoundLobby(
     }
 
     Column(modifier.fillMaxSize()) {
+        if (!missing && game?.playing == true) {
+            RoundHeader(game.isHunter, countdown)
+        }
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) body@{
             val heading = when {
                 missing -> R.string.room_not_found
-                game?.playing == true -> R.string.round_playing
                 game?.ended == true -> R.string.round_finished
                 else -> R.string.room_heading
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (game?.playing != true || missing) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     stringResource(heading), style = MaterialTheme.typography.headlineLarge,
                     modifier = Modifier.semantics { heading() }
@@ -278,10 +272,8 @@ internal fun RoundLobby(
                 val result = if (game.winner == "hunters") R.string.hunter_wins else R.string.round_cancelled
                 Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
             } else if (game.playing) {
-                val showSnapshot = game.isHunter && visibleReveal != null && visibleReveal == game.reveal
-                if (showSnapshot) {
-                    Text(stringResource(R.string.pulse_active), color = MaterialTheme.colorScheme.primary)
-                }
+                val showSnapshot = game.isHunter && game.reveal != null &&
+                    countdown?.label == R.string.countdown_hiding
                 if (me?.caught != null) Text(stringResource(
                     if (me.caught == "outside") R.string.eliminated_outside else R.string.eliminated
                 ))
@@ -376,10 +368,28 @@ internal fun RoundLobby(
                             enabled = !busy && game.intervalMinutes < 15
                         ) { Text(stringResource(R.string.increase_interval)) }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.runner_countdown_setting))
+                            Text(
+                                stringResource(R.string.runner_countdown_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val switchLabel = stringResource(R.string.runner_countdown_setting)
+                        Switch(
+                            checked = game.runnersSeeCountdown,
+                            enabled = !busy,
+                            onCheckedChange = { act("runner_countdown", JSONObject().put("visible", it)) },
+                            modifier = Modifier.semantics { contentDescription = switchLabel }
+                        )
+                    }
                 }
             }
 
-            if (game.playing && !game.isHunter && me?.caught == null) {
+            if (game.playing && !game.isHunter && me?.caught == null && countdown?.label != R.string.countdown_hunt) {
                 TextButton(
                     onClick = { confirm = "caught" }, enabled = !busy
                 ) { Text(stringResource(R.string.confirm_caught)) }
