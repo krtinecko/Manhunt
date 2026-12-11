@@ -8,11 +8,11 @@ Manhunt je venkovní týmová hra pro Android. Založ soukromou místnost pro ka
 
 ## Stažení a instalace
 
-**[Stáhnout Manhunt 1.4 pro Android](https://github.com/krtinecko/Manhunt/releases/download/v1.4/Manhunt-1.4-test.apk)** · [Poznámky k vydání](https://github.com/krtinecko/Manhunt/releases/tag/v1.4)
+**[Stáhnout Manhunt 1.10 pro Android](https://github.com/krtinecko/Manhunt/releases/download/v1.10/Manhunt-1.10-test.apk)** · [Nejnovější vydání na GitHubu](https://github.com/krtinecko/Manhunt/releases/latest)
 
 1. Otevři odkaz na telefonu s Androidem 7.0 nebo novějším, stáhni APK a otevři ho.
 2. Pokud se Android zeptá, povol instalaci aplikací z prohlížeče nebo správce souborů, ve kterém APK otevíráš.
-3. Při prvním spuštění si nastav přezdívku a povol přesnou polohu a oznámení. APK už obsahuje nastavení pro připojení k hernímu serveru.
+3. Při prvním spuštění si nastav přezdívku a povol přesnou polohu a oznámení. Průvodce můžeš kdykoli otevřít znovu klepnutím na přezdívku na úvodní mapě. APK už obsahuje nastavení pro připojení k hernímu serveru.
 
 Pro společnou hru použijte všichni stejnou verzi. Vydání obsahuje testovací APK podepsané vývojovým klíčem.
 
@@ -20,16 +20,16 @@ Pro společnou hru použijte všichni stejnou verzi. Vydání obsahuje testovac�
 
 1. **Vytvoř místnost.** Kamarádi se připojí kódem nebo naskenují QR pozvánku. Pozvánka platí dvě hodiny od vytvoření místnosti. Po startu je místnost vyhrazená hráčům, kteří se připojili před začátkem.
 2. **Nakresli zónu.** Hostitel v lobby klepne na mapu alespoň třikrát. Body tvoří vyplněnou oblast a její hranice se nesmějí křížit.
-3. **Rozděl role a připravte GPS.** Hostitel může zvolit roli u každého hráče včetně sebe. Kolo potřebuje aspoň jednoho lovce a jednoho štvance. Každý hráč v lobby stiskne **Připravit GPS**.
-4. **Sleduj odhalení.** V **Nastavení kola** vybere hostitel náskok štvanců v rozsahu 1 až 10 minut. Po jeho konci začne běžet interval do prvního odhalení. Lovci vidí odpočet do dalšího odhalení a do konce jeho minutového okna. Hostitel může tyto odpočty zapnout i štvancům. Při odhalení dostanou lovci vibrační upozornění a na mapě uvidí pevný snímek poslední dostupné přibližné polohy štvanců. Výchozí interval je pět minut a hostitel ho může nastavit na 2 až 15 minut.
-5. **Potvrď chycení.** Od verze 1.10 lovec v seznamu hráčů klepne na **Chytit**, zkontroluje jméno a klepne na **Potvrdit chycení**. Tím vyřadí štvance z kola. Po dvou minutách mimo zónu při spolehlivém signálu je hráč vyřazen a dostane oznámení.
-6. **Dejte si odvetu.** Kolo končí na pokyn hostitele nebo vyřazením posledního hráče jednoho týmu. Ve výsledcích se zobrazí vítěz, délka lovu a kdo koho chytil. Tlačítko **Hrát znovu** vrátí hráče do stejné místnosti se stejnou zónou a nastavením. Pro další kolo si každý znovu připraví GPS a hostitel může upravit role.
+3. **Rozděl role a připrav GPS.** Hostitel může zvolit roli u každého hráče včetně sebe. Kolo potřebuje aspoň jednoho lovce a jednoho štvance. Každý hráč v lobby stiskne **Připravit GPS**.
+4. **Nastav náskok a odhalení.** Hostitel v **Nastavení kola** zvolí náskok štvanců od 1 do 10 minut po celých minutách. Výchozí je 1 minuta. Po skončení náskoku začne běžet čas do prvního odhalení. Odhalení přichází každých 5 minut a hostitel může interval nastavit na 2 až 15 minut. Lovci vidí odpočet a při odhalení se jim na jednu minutu zobrazí pevný snímek přibližné polohy štvanců. Hostitel může odpočty zobrazit i štvancům.
+5. **Potvrď chycení.** Lovec v seznamu hráčů klepne na **Chytit**, zkontroluje jméno a klepne na **Potvrdit chycení**. Tím štvance hned vyřadí z kola. Po dvou minutách mimo zónu při spolehlivém signálu je hráč vyřazen a dostane oznámení.
+6. **Dejte si odvetu.** Kolo končí na pokyn hostitele nebo vyřazením posledního hráče jednoho týmu. Ve výsledcích se zobrazí výsledek, délka lovu a kdo koho chytil. Hostitel klepnutím na **Hrát znovu** vrátí hráče do místnosti se stejným kódem, zónou, náskokem a nastavením odhalení. Pro další kolo si každý znovu připraví GPS a hostitel může upravit role.
 
 ## Poloha a oznámení
 
 Před startem aplikace používá GPS k ověření připravenosti. Souřadnice posílá až v běžícím kole. Server používá polohu ke kontrole hranic a krátce uchovává poslední přibližnou polohu štvance a snímek pro aktuální odhalení. Souřadnice ostatních hráčů poskytuje jen aktivním lovcům během odhalení. Sdílení zastavíš odchodem ze hry nebo tlačítkem v trvalém oznámení Androidu.
 
-Po konci náskoku dostanou všichni aktivní hráči krátkou vibraci. Vibrace se řídí nastavením oznámení **Začátek lovu** a **Odhalení štvanců** v Androidu. Mapa používá podklady [OpenStreetMap](https://www.openstreetmap.org/copyright).
+Po konci náskoku dostanou všichni aktivní hráči krátké vibrační upozornění. Při odhalení přijde další vibrační upozornění lovcům. Vibrace se řídí nastavením oznámení **Začátek lovu** a **Odhalení štvanců** v Androidu. Podklady mapy poskytuje OpenStreetMap. [OpenStreetMap](https://www.openstreetmap.org/copyright)
 
 ## Vývoj ve Windows
 
@@ -37,7 +37,7 @@ Aplikace používá Kotlin, Jetpack Compose, Android SDK a Supabase. Historie zm
 
 1. Otevři složku `Manhunt` v Android Studiu a nainstaluj Android SDK pro API 37 ve **Tools → SDK Manager**. Pro Gradle použij JDK 25. Můžeš vybrat složku `jbr` z instalace Android Studia, pokud obsahuje JDK 25.
 2. Do místního souboru `local.properties` přidej `SUPABASE_PUBLISHABLE_KEY=sb_publishable_…` s veřejným klíčem z [projektu Manhunt v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd). Soubor je vynechaný z Gitu. Klíče `service_role` a `sb_secret_…` patří na server.
-3. Spusť aplikaci tlačítkem **Run** v emulátoru nebo na telefonu s povoleným laděním USB.
+3. Spusť aplikaci tlačítkem **Run** v emulátoru nebo na telefonu s povoleným laděním USB. Pokud po změně Gradlu tlačítko zešedne, spusť **Sync Project with Gradle Files** zkratkou **Ctrl+Shift+O** a počkej na dokončení synchronizace.
 
 V kořeni projektu spusť sestavení, jednotkové testy a Android Lint příkazem:
 
@@ -49,4 +49,4 @@ Skript hledá JDK ve výchozí instalaci Android Studia. Pokud máš Studio jind
 
 ## Zpětná vazba od hráčů
 
-Od verze 1.5 odešle tlačítko **Zpětná vazba** zprávu přímo do Supabase. Pro čtení otevři [tabulku player_feedback v administraci Manhuntu](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd/editor?schema=public). V **Table Editoru** vyber `player_feedback`. Každý řádek obsahuje zprávu, verzi aplikace a čas přijetí. Z aplikace je možné zprávy pouze odesílat.
+Tlačítko **Zpětná vazba** na úvodní obrazovce odešle zprávu správci Manhuntu. Správce najde zprávy, verze aplikace a časy přijetí v tabulce `player_feedback`. [Otevřít Table Editor v Supabase](https://supabase.com/dashboard/project/splncbwnkspdnlxwlokd/editor?schema=public)
