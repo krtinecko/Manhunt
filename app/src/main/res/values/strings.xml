@@ -60,9 +60,9 @@
     <string name="countdown_next">Další odhalení hráčů za</string>
     <string name="countdown_hiding">Štvanci budou vidět ještě</string>
     <string name="runner_countdown_setting">Odpočet pro štvance</string>
-    <string name="head_start_setting">Náskok štvanců</string>
-    <string name="head_start_value">%1$d min</string>
-    <string name="head_start_action">Změnit náskok štvanců, nyní %1$s</string>
+    <string name="head_start_setting">Náskok štvanců %1$d min</string>
+    <string name="decrease_minutes">O minutu méně. %1$s</string>
+    <string name="increase_minutes">O minutu více. %1$s</string>
     <string name="runner_countdown_description">Štvanci uvidí, kdy se jejich poloha odhalí a kdy se zase skryje.</string>
     <string name="round_finished">Kolo skončilo</string>
     <string name="round_finished_message">Výsledek najdeš v aplikaci.</string>

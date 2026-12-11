@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,8 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -396,20 +393,22 @@ internal fun RoundLobby(
                         onClick = { editing = true; error = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(if (game.zone.isEmpty()) R.string.draw_zone else R.string.change_zone)) }
 
-                    HeadStartSetting(game.headStartMinutes, enabled = !busy) {
+                    MinuteStepper(
+                        label = stringResource(R.string.head_start_setting, game.headStartMinutes),
+                        minutes = game.headStartMinutes,
+                        range = 1..10,
+                        enabled = !busy
+                    ) {
                         act("head_start", JSONObject().put("minutes", it))
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.reveal_frequency, game.intervalMinutes), modifier = Modifier.weight(1f))
-                        OutlinedButton(
-                            onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes - 1)) },
-                            enabled = !busy && game.intervalMinutes > 2
-                        ) { Text(stringResource(R.string.reduce_interval)) }
-                        OutlinedButton(
-                            onClick = { act("interval", JSONObject().put("minutes", game.intervalMinutes + 1)) },
-                            enabled = !busy && game.intervalMinutes < 15
-                        ) { Text(stringResource(R.string.increase_interval)) }
+                    MinuteStepper(
+                        label = stringResource(R.string.reveal_frequency, game.intervalMinutes),
+                        minutes = game.intervalMinutes,
+                        range = 2..15,
+                        enabled = !busy
+                    ) {
+                        act("interval", JSONObject().put("minutes", it))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -535,30 +534,27 @@ internal fun RoundLobby(
 }
 
 @Composable
-private fun HeadStartSetting(minutes: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun MinuteStepper(
+    label: String,
+    minutes: Int,
+    range: IntRange,
+    enabled: Boolean,
+    onChange: (Int) -> Unit
+) {
+    val decreaseLabel = stringResource(R.string.decrease_minutes, label)
+    val increaseLabel = stringResource(R.string.increase_minutes, label)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.head_start_setting), modifier = Modifier.weight(1f))
-        Box {
-            val label = stringResource(R.string.head_start_value, minutes)
-            val description = stringResource(R.string.head_start_action, label)
-            OutlinedButton(
-                onClick = { expanded = true },
-                enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = description }
-            ) { Text(label) }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                for (choice in 1..10) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.head_start_value, choice)) },
-                        onClick = {
-                            expanded = false
-                            if (choice != minutes) onSelect(choice)
-                        }
-                    )
-                }
-            }
-        }
+        Text(label, modifier = Modifier.weight(1f))
+        OutlinedButton(
+            onClick = { onChange(minutes - 1) },
+            enabled = enabled && minutes > range.first,
+            modifier = Modifier.semantics { contentDescription = decreaseLabel }
+        ) { Text(stringResource(R.string.reduce_interval)) }
+        OutlinedButton(
+            onClick = { onChange(minutes + 1) },
+            enabled = enabled && minutes < range.last,
+            modifier = Modifier.semantics { contentDescription = increaseLabel }
+        ) { Text(stringResource(R.string.increase_interval)) }
     }
 }
 
