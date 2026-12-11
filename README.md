@@ -2,8 +2,10 @@
 
 Manhunt je venkovní týmová hra pro Android. Založ soukromou místnost pro kamarády, vyznač herní zónu na mapě a rozděl hráče na lovce a štvance.
 
-<img width="542" height="1206" alt="image" src="https://github.com/user-attachments/assets/5d8602db-719d-4798-a7c0-519bb365ee78" />
-<img width="542" height="1206" alt="image" src="https://github.com/user-attachments/assets/87ada168-ad5b-498c-8cf5-6130b89979eb" />
+<img width="542" height="1206" alt="image" src="https://github.com/user-attachments/assets/213f9085-60c8-45fe-94bf-f5851989e4c2" />
+
+<img width="542" height="1206" alt="image" src="https://github.com/user-attachments/assets/dd740832-9a65-43cb-95f7-79e42c5b029e" />
+
 
 
 ## Stažení a instalace
