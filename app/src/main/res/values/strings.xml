@@ -24,7 +24,7 @@
     <string name="save_profile">Uložit profil</string>
 
     <string name="rules_title">Jak hrát</string>
-    <string name="rules_text">Hostitel vymezí zónu body na mapě, pošle pozvánku a rozdělí hráče na lovce a štvance. Hrajte pěšky, bez fyzického kontaktu a mimo nebezpečná nebo nepřístupná místa.\n\nPřed startem si všichni připraví GPS. Po 30 sekundách zavibruje oznámení o začátku lovu. Při každém odhalení dostanou lovci vibrační upozornění a snímek přibližné polohy štvanců z okamžiku odhalení. Body na mapě zůstanou na místě a po minutě zmizí. Štvanci polohu lovců nevidí.\n\nLovec nahlásí chycení u hráče v seznamu. Štvanec má minutu na potvrzení nebo odmítnutí. Po dvou minutách mimo zónu za spolehlivého signálu je hráč vyřazen a dostane oznámení.\n\nKolo končí, když vypadne poslední hráč jednoho týmu nebo ho ukončí hostitel. Ve výsledcích může hostitel otevřít odvetu ve stejné místnosti.</string>
+    <string name="rules_text">Hostitel vymezí zónu body na mapě, pošle pozvánku a rozdělí hráče na lovce a štvance. Hrajte pěšky, bez fyzického kontaktu a mimo nebezpečná nebo nepřístupná místa.\n\nPřed startem si všichni připraví GPS. Hostitel nastaví náskok štvanců na 1 až 10 minut. Po skončení náskoku zavibruje oznámení o začátku lovu. Při každém odhalení dostanou lovci vibrační upozornění a snímek přibližné polohy štvanců z okamžiku odhalení. Body na mapě zůstanou na místě a po minutě zmizí. Štvanci polohu lovců nevidí.\n\nLovec v seznamu hráčů klepne na Chytit a potvrdí vybraného štvance. Po dvou minutách mimo zónu za spolehlivého signálu je hráč vyřazen a dostane oznámení.\n\nKolo končí, když vypadne poslední hráč jednoho týmu nebo ho ukončí hostitel. Ve výsledcích může hostitel otevřít odvetu ve stejné místnosti.</string>
     <string name="close_rules">Rozumím</string>
     <string name="feedback_title">Zpětná vazba</string>
     <string name="feedback_message">Co chceš popsat?</string>
@@ -60,6 +60,9 @@
     <string name="countdown_next">Další odhalení hráčů za</string>
     <string name="countdown_hiding">Štvanci budou vidět ještě</string>
     <string name="runner_countdown_setting">Odpočet pro štvance</string>
+    <string name="head_start_setting">Náskok štvanců</string>
+    <string name="head_start_value">%1$d min</string>
+    <string name="head_start_action">Změnit náskok štvanců, nyní %1$s</string>
     <string name="runner_countdown_description">Štvanci uvidí, kdy se jejich poloha odhalí a kdy se zase skryje.</string>
     <string name="round_finished">Kolo skončilo</string>
     <string name="round_finished_message">Výsledek najdeš v aplikaci.</string>
@@ -70,15 +73,10 @@
     <string name="round_duration">Délka lovu %1$s</string>
     <string name="play_again">Hrát znovu</string>
     <string name="waiting_for_rematch">Hostitel může ve stejné místnosti spustit odvetu.</string>
-    <string name="request_capture">Nahlásit chycení</string>
-    <string name="capture_waiting">Čeká na potvrzení</string>
-    <string name="accept_capture">Potvrdit</string>
-    <string name="decline_capture">Odmítnout</string>
-    <string name="capture_incoming">%1$s nahlásil(a), že tě chytil(a). Pokud to potvrdíš, v tomto kole končíš.</string>
-    <string name="capture_notification_title">Potvrzení chycení</string>
-    <string name="capture_notification_message">Lovec nahlásil chycení. Otevři Manhunt a odpověz.</string>
-    <string name="capture_unavailable">Tahle žádost už není dostupná.</string>
-    <string name="capture_already_pending">Tenhle hráč už má žádost o potvrzení chycení.</string>
+    <string name="request_capture">Chytit</string>
+    <string name="confirm_capture">Potvrdit chycení</string>
+    <string name="confirm_capture_for_player">Máš hráče %1$s? Potvrzením ho vyřadíš z kola.</string>
+    <string name="capture_unavailable">Tohoto hráče už nelze označit za chyceného.</string>
     <string name="caught_by">Chytil(a) %1$s</string>
     <string name="hunt_start_channel">Začátek lovu</string>
     <string name="hunt_started_title">Lov začal</string>

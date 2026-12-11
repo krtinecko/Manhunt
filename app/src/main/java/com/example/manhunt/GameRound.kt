@@ -20,12 +20,9 @@ internal data class RoundPlayer(
     val isHunter: Boolean,
     val caught: String?,
     val caughtBy: String?,
-    val capturePending: Boolean,
     val ready: Boolean,
     val point: MapPoint?
 )
-
-internal data class CaptureRequest(val id: String, val hunter: String, val remainingMillis: Long)
 
 internal data class RoundState(
     val number: Int,
@@ -35,8 +32,8 @@ internal data class RoundState(
     val winner: String,
     val durationSeconds: Long?,
     val huntJustStarted: Boolean,
-    val captureRequest: CaptureRequest?,
     val intervalMinutes: Int,
+    val headStartMinutes: Int,
     val runnersSeeCountdown: Boolean,
     val huntStartsAt: Long?,
     val nextRevealAt: Long?,
@@ -66,10 +63,8 @@ internal data class RoundState(
                 winner = json.optString("winner"),
                 durationSeconds = if (json.isNull("duration_seconds")) null else json.optLong("duration_seconds"),
                 huntJustStarted = json.optBoolean("hunt_just_started"),
-                captureRequest = json.optJSONObject("capture_request")?.let {
-                    CaptureRequest(it.getString("id"), it.getString("hunter"), it.getLong("remaining_ms"))
-                },
                 intervalMinutes = json.optInt("interval", 5),
+                headStartMinutes = json.optInt("head_start_minutes", 1),
                 runnersSeeCountdown = json.optBoolean("runners_see_countdown"),
                 huntStartsAt = deadline("hunt_start_ms"),
                 nextRevealAt = deadline("next_reveal_ms"),
@@ -87,7 +82,6 @@ internal data class RoundState(
                         isHunter = player.optBoolean("hunter"),
                         caught = if (player.isNull("caught")) null else player.optString("caught"),
                         caughtBy = if (player.isNull("caught_by")) null else player.optString("caught_by"),
-                        capturePending = player.optBoolean("capture_pending"),
                         ready = player.optBoolean("ready"),
                         point = player.point()
                     )

@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +79,7 @@ internal fun RoundLobby(
     var pendingLocation by rememberSaveable(session.code) { mutableStateOf(false) }
     val sharing by GameLocationService.sharing.collectAsState()
     val game = state
+    var captureTargetId by remember(session, game?.number) { mutableStateOf<String?>(null) }
     val isSharing = sharing.code == session.code && sharing.running
     val countdown = roundCountdown(game)
 
@@ -133,7 +137,6 @@ internal fun RoundLobby(
                     "teams" -> R.string.teams_start_requirement
                     "gps" -> R.string.gps_start_requirement
                     "zone" -> R.string.zone_invalid
-                    "capture_pending" -> R.string.capture_already_pending
                     "capture_unavailable" -> R.string.capture_unavailable
                     "round_changed" -> R.string.round_changed
                     else -> R.string.action_unavailable
@@ -305,21 +308,6 @@ internal fun RoundLobby(
                     Text(stringResource(R.string.waiting_for_rematch))
                 }
             } else if (game.playing) {
-                game.captureRequest?.let { request ->
-                    LobbySection(stringResource(R.string.capture_notification_title)) {
-                        Text(stringResource(R.string.capture_incoming, request.hunter))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { act("capture_decline", JSONObject().put("request_id", request.id)) },
-                                enabled = !busy, modifier = Modifier.weight(1f)
-                            ) { Text(stringResource(R.string.decline_capture)) }
-                            Button(
-                                onClick = { act("capture_accept", JSONObject().put("request_id", request.id)) },
-                                enabled = !busy, modifier = Modifier.weight(1f)
-                            ) { Text(stringResource(R.string.accept_capture)) }
-                        }
-                    }
-                }
                 val showSnapshot = game.isHunter && game.reveal != null &&
                     countdown?.label == R.string.countdown_hiding
                 if (me?.caught != null) Text(stringResource(
@@ -391,9 +379,9 @@ internal fun RoundLobby(
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     LobbyPlayer(
                         player = player, waiting = game.waiting, canAssign = waitingHost, busy = busy,
-                        canRequestCapture = huntActive && game.isHunter && me?.caught == null &&
+                        canCapture = huntActive && game.isHunter && me?.caught == null &&
                             !player.isHunter && player.caught == null,
-                        onCaptureRequest = { act("capture_request", JSONObject().put("player_id", player.id)) },
+                        onCapture = { captureTargetId = player.id },
                         onChangeRole = {
                             act("role", JSONObject().put("player_id", player.id)
                                 .put("role", if (player.isHunter) "runner" else "hunter"))
@@ -407,6 +395,10 @@ internal fun RoundLobby(
                     OutlinedButton(
                         onClick = { editing = true; error = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(if (game.zone.isEmpty()) R.string.draw_zone else R.string.change_zone)) }
+
+                    HeadStartSetting(game.headStartMinutes, enabled = !busy) {
+                        act("head_start", JSONObject().put("minutes", it))
+                    }
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.reveal_frequency, game.intervalMinutes), modifier = Modifier.weight(1f))
@@ -460,7 +452,8 @@ internal fun RoundLobby(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
-                        onClick = { act("start") }, enabled = !busy && startHint == null,
+                        onClick = { act("start", JSONObject().put("hunter_confirms", true)) },
+                        enabled = !busy && startHint == null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
                     ) { Text(stringResource(R.string.start_round)) }
                 }
@@ -498,6 +491,30 @@ internal fun RoundLobby(
         )
     }
 
+    val captureTarget = game?.takeIf {
+        it.playing && it.isHunter && it.huntStartsAt == null && !missing &&
+            it.players.any { player -> player.isMe && player.caught == null }
+    }?.players?.firstOrNull { it.id == captureTargetId && !it.isHunter && it.caught == null }
+    if (captureTarget != null) {
+        AlertDialog(
+            onDismissRequest = { captureTargetId = null },
+            title = { Text(stringResource(R.string.confirm_capture)) },
+            text = { Text(stringResource(R.string.confirm_capture_for_player, captureTarget.nickname)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        captureTargetId = null
+                        act("capture_confirm", JSONObject().put("player_id", captureTarget.id))
+                    },
+                    enabled = !busy
+                ) { Text(stringResource(R.string.confirm_capture)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { captureTargetId = null }) { Text(stringResource(R.string.cancel_join)) }
+            }
+        )
+    }
+
     confirm?.let { action ->
         val title = when (action) {
             "finish" -> R.string.finish_round
@@ -514,6 +531,34 @@ internal fun RoundLobby(
             confirmButton = { Button(onClick = { confirm = null; act(action) }) { Text(stringResource(title)) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel_join)) } }
         )
+    }
+}
+
+@Composable
+private fun HeadStartSetting(minutes: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.head_start_setting), modifier = Modifier.weight(1f))
+        Box {
+            val label = stringResource(R.string.head_start_value, minutes)
+            val description = stringResource(R.string.head_start_action, label)
+            OutlinedButton(
+                onClick = { expanded = true },
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = description }
+            ) { Text(label) }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                for (choice in 1..10) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.head_start_value, choice)) },
+                        onClick = {
+                            expanded = false
+                            if (choice != minutes) onSelect(choice)
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -538,8 +583,8 @@ private fun LobbyPlayer(
     waiting: Boolean,
     canAssign: Boolean,
     busy: Boolean,
-    canRequestCapture: Boolean,
-    onCaptureRequest: () -> Unit,
+    canCapture: Boolean,
+    onCapture: () -> Unit,
     onChangeRole: () -> Unit
 ) {
     val role = stringResource(if (player.isHunter) R.string.hunter else R.string.runner)
@@ -577,14 +622,12 @@ private fun LobbyPlayer(
             ) {
                 Text(stringResource(if (player.isHunter) R.string.choose_runner else R.string.choose_hunter))
             }
-        } else if (canRequestCapture) {
+        } else if (canCapture) {
             OutlinedButton(
-                onClick = onCaptureRequest, enabled = !busy && !player.capturePending,
+                onClick = onCapture, enabled = !busy,
                 modifier = Modifier.weight(1f, fill = false)
             ) {
-                Text(stringResource(
-                    if (player.capturePending) R.string.capture_waiting else R.string.request_capture
-                ))
+                Text(stringResource(R.string.request_capture))
             }
         }
     }

@@ -93,11 +93,6 @@ internal object GameNotifications {
             "hunt:$roomCode:$round", huntChannel, 15_000, huntVibration)
     }
 
-    fun captureRequested(context: Context, request: CaptureRequest) {
-        event(context, R.string.capture_notification_title, R.string.capture_notification_message,
-            "capture:${request.id}", timeout = request.remainingMillis)
-    }
-
     fun reveal(context: Context, roomCode: String, reveal: String, remainingMillis: Long) {
         event(
             context, R.string.reveal_notification, R.string.reveal_notification_message,
@@ -198,7 +193,6 @@ class GameLocationService : Service(), LocationListener {
         var registered = false
         var notificationPlaying = false
         var notifiedHunt = false
-        var lastCaptureRequest: String? = null
         while (hasPreciseGameLocation() && GameNotifications.canShowSharing(this)) {
             try {
                 if (!registered) {
@@ -234,10 +228,6 @@ class GameLocationService : Service(), LocationListener {
                 if (next.huntJustStarted && !notifiedHunt) {
                     notifiedHunt = true
                     GameNotifications.huntStarted(this, room.code, round)
-                }
-                next.captureRequest?.takeIf { it.id != lastCaptureRequest }?.let {
-                    lastCaptureRequest = it.id
-                    GameNotifications.captureRequested(this, it)
                 }
                 val reveal = next.reveal
                 if (next.isHunter && next.revealMillis > 0 && reveal != null && reveal != lastReveal) {
