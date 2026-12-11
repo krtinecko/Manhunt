@@ -22,13 +22,14 @@ Pro společnou hru použijte všichni stejnou verzi. Vydání obsahuje testovac�
 2. **Nakresli zónu.** Hostitel v lobby klepne na mapu alespoň třikrát. Body tvoří vyplněnou oblast a její hranice se nesmějí křížit.
 3. **Rozděl role a připravte GPS.** Hostitel může zvolit roli u každého hráče včetně sebe. Kolo potřebuje aspoň jednoho lovce a jednoho štvance. Každý hráč v lobby stiskne **Připravit GPS**.
 4. **Sleduj odhalení.** Od verze 1.6 vidí po spuštění všichni 30 sekund do začátku lovu. Lovci pak sledují odpočet do dalšího odhalení a do konce jeho minutového okna. Hostitel může tyto odpočty zapnout i štvancům. Při odhalení dostanou lovci upozornění se dvěma krátkými vibracemi a na mapě uvidí pevný snímek poslední dostupné přibližné polohy štvanců. Výchozí interval je pět minut a hostitel ho může nastavit na 2 až 15 minut. Štvanci na mapě vidí vlastní polohu a herní zónu.
-5. **Dokončete kolo.** Chycení se potvrzuje v aplikaci bez fyzického kontaktu. Po dvou minutách mimo zónu při spolehlivém signálu je hráč vyřazen a dostane oznámení. Kolo nemá časový limit. Skončí na pokyn hostitele nebo když vypadne poslední štvanec či poslední lovec. Aplikace upozorní na konec, pokud má hráč otevřené lobby nebo běží herní služba.
+5. **Potvrďte chycení.** Od verze 1.9 lovec vybere v seznamu štvance a klepne na **Nahlásit chycení**. Štvanec má minutu na potvrzení nebo odmítnutí. Vyřadí se až po potvrzení. Po dvou minutách mimo zónu při spolehlivém signálu je hráč vyřazen a dostane oznámení.
+6. **Dejte si odvetu.** Kolo končí na pokyn hostitele nebo vyřazením posledního hráče jednoho týmu. Ve výsledcích se zobrazí vítěz, délka lovu a kdo koho chytil. Tlačítko **Hrát znovu** vrátí hráče do stejné místnosti se stejnou zónou a nastavením. Pro další kolo si každý znovu připraví GPS a hostitel může upravit role.
 
 ## Poloha a oznámení
 
 Před startem aplikace používá GPS k ověření připravenosti. Souřadnice posílá až v běžícím kole. Server používá polohu ke kontrole hranic a krátce uchovává poslední přibližnou polohu štvance a snímek pro aktuální odhalení. Souřadnice ostatních hráčů poskytuje jen aktivním lovcům během odhalení. Sdílení zastavíš odchodem ze hry nebo tlačítkem v trvalém oznámení Androidu.
 
-Vibrace odhalení se řídí nastavením oznámení **Odhalení štvanců** v Androidu. Mapa používá podklady [OpenStreetMap](https://www.openstreetmap.org/copyright).
+Po konci 30sekundového náskoku dostanou všichni aktivní hráči krátkou vibraci. Vibrace se řídí nastavením oznámení **Začátek lovu** a **Odhalení štvanců** v Androidu. Mapa používá podklady [OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 ## Vývoj ve Windows
 

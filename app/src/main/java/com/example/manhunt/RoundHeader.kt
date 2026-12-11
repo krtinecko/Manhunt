@@ -21,6 +21,12 @@ import kotlinx.coroutines.delay
 
 internal data class RoundCountdown(val label: Int, val seconds: Long)
 
+internal fun formatRoundTime(seconds: Long): String {
+    val minutes = (seconds / 60).toString().padStart(2, '0')
+    val remainder = (seconds % 60).toString().padStart(2, '0')
+    return "$minutes:$remainder"
+}
+
 @Composable
 internal fun roundCountdown(game: RoundState?): RoundCountdown? {
     val start = game?.huntStartsAt
@@ -68,10 +74,8 @@ internal fun RoundHeader(hunter: Boolean, countdown: RoundCountdown?) {
             )
             if (countdown != null) {
                 Text(stringResource(countdown.label), style = MaterialTheme.typography.labelLarge)
-                val minutes = (countdown.seconds / 60).toString().padStart(2, '0')
-                val seconds = (countdown.seconds % 60).toString().padStart(2, '0')
                 Text(
-                    stringResource(R.string.countdown_time, minutes, seconds),
+                    formatRoundTime(countdown.seconds),
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.headlineSmall
                 )

@@ -48,7 +48,9 @@ internal object GameNotifications {
     const val sharingChannel = "game_location"
     private const val roundChannel = "game_round"
     private const val revealChannel = "manhunt_reveal_vibration"
+    private const val huntChannel = "manhunt_hunt_start"
     private val revealVibration = longArrayOf(0, 420, 160, 420)
+    private val huntVibration = longArrayOf(0, 350)
 
     fun channels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -64,6 +66,11 @@ internal object GameNotifications {
         ).apply {
             vibrationPattern = revealVibration
         })
+        manager.createNotificationChannel(NotificationChannel(
+            huntChannel, context.getString(R.string.hunt_start_channel), NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            vibrationPattern = huntVibration
+        })
     }
 
     fun canShowSharing(context: Context): Boolean {
@@ -73,14 +80,28 @@ internal object GameNotifications {
                 .getNotificationChannel(sharingChannel)?.importance != NotificationManager.IMPORTANCE_NONE)
     }
 
-    fun outsideElimination(context: Context, roomCode: String) {
-        event(context, R.string.outside_notification, R.string.eliminated_outside, "outside:$roomCode")
+    fun outsideElimination(context: Context, roomCode: String, round: Int) {
+        event(context, R.string.outside_notification, R.string.eliminated_outside, "outside:$roomCode:$round")
+    }
+
+    fun finished(context: Context, roomCode: String, round: Int) {
+        event(context, R.string.round_finished, R.string.round_finished_message, "finished:$roomCode:$round")
+    }
+
+    fun huntStarted(context: Context, roomCode: String, round: Int) {
+        event(context, R.string.hunt_started_title, R.string.hunt_started_message,
+            "hunt:$roomCode:$round", huntChannel, 15_000, huntVibration)
+    }
+
+    fun captureRequested(context: Context, request: CaptureRequest) {
+        event(context, R.string.capture_notification_title, R.string.capture_notification_message,
+            "capture:${request.id}", timeout = request.remainingMillis)
     }
 
     fun reveal(context: Context, roomCode: String, reveal: String, remainingMillis: Long) {
         event(
             context, R.string.reveal_notification, R.string.reveal_notification_message,
-            "reveal:$roomCode:$reveal", revealTimeout = remainingMillis
+            "reveal:$roomCode:$reveal", revealChannel, remainingMillis, revealVibration
         )
     }
 
@@ -92,16 +113,15 @@ internal object GameNotifications {
     )
 
     @SuppressLint("MissingPermission")
-    fun event(
-        context: Context, title: Int, message: Int, eventKey: String? = null, revealTimeout: Long? = null
+    private fun event(
+        context: Context, title: Int, message: Int, eventKey: String,
+        channel: String = roundChannel, timeout: Long? = null, vibration: LongArray? = null
     ) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         channels(context)
-        val notificationId = eventKey?.hashCode() ?: title
-        val channel = if (revealTimeout != null) revealChannel else roundChannel
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(context.getString(title))
@@ -109,11 +129,9 @@ internal object GameNotifications {
             .setContentIntent(openGame(context))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-        if (revealTimeout != null) {
-            notification.setTimeoutAfter(revealTimeout)
-            if (Build.VERSION.SDK_INT < 26) notification.setVibrate(revealVibration)
-        }
-        manager.notify(notificationId, notification.build())
+        timeout?.let(notification::setTimeoutAfter)
+        if (Build.VERSION.SDK_INT < 26 && vibration != null) notification.setVibrate(vibration)
+        manager.notify(eventKey.hashCode(), notification.build())
     }
 }
 
@@ -122,6 +140,7 @@ class GameLocationService : Service(), LocationListener {
     private lateinit var manager: LocationManager
     private var session: RoomSession? = null
     private var shareId: String? = null
+    private var roundNumber = 1
     private var lastFix: Location? = null
     private var lastReveal: String? = null
 
@@ -168,24 +187,27 @@ class GameLocationService : Service(), LocationListener {
 
         session = room
         shareId = id
+        roundNumber = intent.getIntExtra("round", 1)
         status.value = SharingStatus(code, running = true)
-        job.launch { runTracking(room, id) }
+        job.launch { runTracking(room, id, roundNumber) }
         return START_NOT_STICKY
     }
 
-    private suspend fun runTracking(room: RoomSession, id: String) {
+    private suspend fun runTracking(room: RoomSession, id: String, round: Int) {
         var current: RoundState? = null
         var registered = false
         var notificationPlaying = false
+        var notifiedHunt = false
+        var lastCaptureRequest: String? = null
         while (hasPreciseGameLocation() && GameNotifications.canShowSharing(this)) {
             try {
                 if (!registered) {
-                    current = room.state("prepare", JSONObject().put("id", id))
+                    current = room.state("prepare", JSONObject().put("id", id).put("round", round))
                     registered = true
                 }
                 val fix = lastFix?.takeIf { it.isUsable(16_000, 120f) }
                     ?: requestLocation(2_000, 120f)?.takeIf { it.isUsable(16_000, 120f) }
-                val data = JSONObject().put("id", id)
+                val data = JSONObject().put("id", id).put("round", round)
                 if (fix != null) {
                     data.put("accuracy", fix.accuracy.toDouble())
                     data.put("age_ms", fix.ageMillis().coerceIn(0, 16_000))
@@ -195,6 +217,7 @@ class GameLocationService : Service(), LocationListener {
                     }
                 }
                 val next = room.state("tick", data)
+                if (next.number != round) break
                 current = next
                 if (next.playing != notificationPlaying) {
                     notificationPlaying = next.playing
@@ -202,12 +225,20 @@ class GameLocationService : Service(), LocationListener {
                 }
                 status.value = SharingStatus(room.code, running = true)
                 val caught = next.players.firstOrNull { it.isMe }?.caught
-                if (caught == "outside") GameNotifications.outsideElimination(this, room.code)
+                if (caught == "outside") GameNotifications.outsideElimination(this, room.code, round)
                 if (next.ended) {
-                    GameNotifications.event(this, R.string.round_finished, R.string.round_finished_message)
+                    GameNotifications.finished(this, room.code, round)
                     break
                 }
                 if (caught != null) break
+                if (next.huntJustStarted && !notifiedHunt) {
+                    notifiedHunt = true
+                    GameNotifications.huntStarted(this, room.code, round)
+                }
+                next.captureRequest?.takeIf { it.id != lastCaptureRequest }?.let {
+                    lastCaptureRequest = it.id
+                    GameNotifications.captureRequested(this, it)
+                }
                 val reveal = next.reveal
                 if (next.isHunter && next.revealMillis > 0 && reveal != null && reveal != lastReveal) {
                     lastReveal = reveal
@@ -278,13 +309,12 @@ class GameLocationService : Service(), LocationListener {
         manager.removeUpdates(this)
         val room = session
         val id = shareId
+        val round = roundNumber
         if (room != null && id != null) {
             cleanup.launch {
                 try {
-                    val final = room.state("withdraw", JSONObject().put("id", id))
-                    if (final.ended) GameNotifications.event(
-                        this@GameLocationService, R.string.round_finished, R.string.round_finished_message
-                    )
+                    val final = room.state("withdraw", JSONObject().put("id", id).put("round", round))
+                    if (final.ended) GameNotifications.finished(this@GameLocationService, room.code, round)
                 } catch (_: IOException) {
                     // The server expires stale points if the phone loses its connection.
                 }
@@ -303,11 +333,12 @@ class GameLocationService : Service(), LocationListener {
         private val status = MutableStateFlow(SharingStatus())
         internal val sharing = status.asStateFlow()
 
-        internal fun start(context: Context, session: RoomSession) {
+        internal fun start(context: Context, session: RoomSession, round: Int) {
             status.value = SharingStatus()
             ContextCompat.startForegroundService(context, Intent(context, GameLocationService::class.java)
                 .putExtra("code", session.code)
-                .putExtra("token", session.playerToken))
+                .putExtra("token", session.playerToken)
+                .putExtra("round", round))
         }
 
         internal fun stop(context: Context, code: String) {

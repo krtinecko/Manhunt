@@ -82,14 +82,23 @@ internal fun RoundLobby(
     fun update(next: RoundState) {
         val previous = state
         state = next
+        if (previous != null && previous.number != next.number) {
+            GameLocationService.stop(context, session.code)
+            editing = false
+            inviteOpen = false
+            showConsent = false
+            pendingLocation = false
+            confirm = null
+            error = null
+        }
         if (next.players.any { it.isMe && it.caught == "outside" } &&
             previous?.players?.none { it.isMe && it.caught == "outside" } == true) {
-            GameNotifications.outsideElimination(context, session.code)
+            GameNotifications.outsideElimination(context, session.code, next.number)
         }
         if (next.ended) {
             GameLocationService.stop(context, session.code)
-            if (previous != null && !previous.ended) {
-                GameNotifications.event(context, R.string.round_finished, R.string.round_finished_message)
+            if (previous?.playing == true && previous.number == next.number) {
+                GameNotifications.finished(context, session.code, next.number)
             }
         }
         if (!next.waiting) editing = false
@@ -100,13 +109,15 @@ internal fun RoundLobby(
         busy = true
         revision++
         error = null
+        val round = state?.number
+        round?.let { details.put("round", it) }
         scope.launch {
             try {
                 val next = session.state(operation, details)
                 if (operation == "leave") {
                     GameLocationService.stop(context, session.code)
-                    if (next.ended) {
-                        GameNotifications.event(context, R.string.round_finished, R.string.round_finished_message)
+                    if (state?.playing == true && next.ended) {
+                        GameNotifications.finished(context, session.code, next.number)
                     }
                     onExit()
                 } else {
@@ -122,6 +133,9 @@ internal fun RoundLobby(
                     "teams" -> R.string.teams_start_requirement
                     "gps" -> R.string.gps_start_requirement
                     "zone" -> R.string.zone_invalid
+                    "capture_pending" -> R.string.capture_already_pending
+                    "capture_unavailable" -> R.string.capture_unavailable
+                    "round_changed" -> R.string.round_changed
                     else -> R.string.action_unavailable
                 }
             } catch (_: IOException) {
@@ -159,9 +173,10 @@ internal fun RoundLobby(
 
     fun startTracking() {
         pendingLocation = false
-        if (state?.ended == true) return
+        val current = state ?: return
+        if (current.ended) return
         try {
-            GameLocationService.start(context, session)
+            GameLocationService.start(context, session, current.number)
         } catch (_: IllegalStateException) {
             error = R.string.location_unavailable
         } catch (_: SecurityException) {
@@ -200,7 +215,8 @@ internal fun RoundLobby(
         } else if (editing && !busy) {
             editing = false
             error = null
-        } else if (missing || game?.ended == true) onExit()
+        } else if (missing) onExit()
+        else if (game?.ended == true) act("leave")
         else if (!busy) confirm = "leave"
     }
 
@@ -268,10 +284,42 @@ internal fun RoundLobby(
             }
 
             val me = game.players.firstOrNull { it.isMe }
+            val huntActive = game.playing && game.huntStartsAt == null
             if (game.ended) {
-                val result = if (game.winner == "hunters") R.string.hunter_wins else R.string.round_cancelled
-                Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
+                LobbySection(stringResource(R.string.round_results)) {
+                    val result = when (game.winner) {
+                        "hunters" -> R.string.hunter_wins
+                        "runners" -> R.string.runners_win
+                        else -> R.string.round_cancelled
+                    }
+                    Text(stringResource(result), style = MaterialTheme.typography.titleLarge)
+                    game.durationSeconds?.let {
+                        Text(stringResource(R.string.round_duration, formatRoundTime(it)))
+                    }
+                }
+                if (game.isHost && game.durationSeconds != null) {
+                    Button(
+                        onClick = { act("rematch") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.play_again)) }
+                } else if (game.durationSeconds != null) {
+                    Text(stringResource(R.string.waiting_for_rematch))
+                }
             } else if (game.playing) {
+                game.captureRequest?.let { request ->
+                    LobbySection(stringResource(R.string.capture_notification_title)) {
+                        Text(stringResource(R.string.capture_incoming, request.hunter))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { act("capture_decline", JSONObject().put("request_id", request.id)) },
+                                enabled = !busy, modifier = Modifier.weight(1f)
+                            ) { Text(stringResource(R.string.decline_capture)) }
+                            Button(
+                                onClick = { act("capture_accept", JSONObject().put("request_id", request.id)) },
+                                enabled = !busy, modifier = Modifier.weight(1f)
+                            ) { Text(stringResource(R.string.accept_capture)) }
+                        }
+                    }
+                }
                 val showSnapshot = game.isHunter && game.reveal != null &&
                     countdown?.label == R.string.countdown_hiding
                 if (me?.caught != null) Text(stringResource(
@@ -343,6 +391,9 @@ internal fun RoundLobby(
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     LobbyPlayer(
                         player = player, waiting = game.waiting, canAssign = waitingHost, busy = busy,
+                        canRequestCapture = huntActive && game.isHunter && me?.caught == null &&
+                            !player.isHunter && player.caught == null,
+                        onCaptureRequest = { act("capture_request", JSONObject().put("player_id", player.id)) },
                         onChangeRole = {
                             act("role", JSONObject().put("player_id", player.id)
                                 .put("role", if (player.isHunter) "runner" else "hunter"))
@@ -389,18 +440,13 @@ internal fun RoundLobby(
                 }
             }
 
-            if (game.playing && !game.isHunter && me?.caught == null && countdown?.label != R.string.countdown_hunt) {
-                TextButton(
-                    onClick = { confirm = "caught" }, enabled = !busy
-                ) { Text(stringResource(R.string.confirm_caught)) }
-            }
             if (game.playing && game.isHost) {
                 TextButton(onClick = { confirm = "finish" }, enabled = !busy) {
                     Text(stringResource(R.string.finish_round))
                 }
             }
             TextButton(
-                onClick = { if (game.ended) onExit() else confirm = "leave" }, enabled = !busy
+                onClick = { if (game.ended) act("leave") else confirm = "leave" }, enabled = !busy
             ) { Text(stringResource(if (game.ended) R.string.back_home else R.string.leave_lobby)) }
         }
         if (waitingHost) {
@@ -455,12 +501,10 @@ internal fun RoundLobby(
     confirm?.let { action ->
         val title = when (action) {
             "finish" -> R.string.finish_round
-            "caught" -> R.string.confirm_caught
             else -> R.string.leave_lobby
         }
         val message = when (action) {
             "finish" -> R.string.finish_confirmation
-            "caught" -> R.string.caught_confirmation
             else -> if (game?.isHost == true && game.playing) R.string.finish_confirmation else R.string.leave_confirmation
         }
         AlertDialog(
@@ -490,7 +534,13 @@ private fun LobbySection(title: String, content: @Composable ColumnScope.() -> U
 
 @Composable
 private fun LobbyPlayer(
-    player: RoundPlayer, waiting: Boolean, canAssign: Boolean, busy: Boolean, onChangeRole: () -> Unit
+    player: RoundPlayer,
+    waiting: Boolean,
+    canAssign: Boolean,
+    busy: Boolean,
+    canRequestCapture: Boolean,
+    onCaptureRequest: () -> Unit,
+    onChangeRole: () -> Unit
 ) {
     val role = stringResource(if (player.isHunter) R.string.hunter else R.string.runner)
     val name = if (player.isMe) stringResource(R.string.self_name, player.nickname) else player.nickname
@@ -513,8 +563,10 @@ private fun LobbyPlayer(
                 role, style = MaterialTheme.typography.labelLarge,
                 color = if (player.isHunter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
             )
-            status?.let {
-                Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+            val statusText = player.caughtBy?.let { stringResource(R.string.caught_by, it) }
+                ?: status?.let { stringResource(it) }
+            statusText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -524,6 +576,15 @@ private fun LobbyPlayer(
                 modifier = Modifier.weight(1f, fill = false)
             ) {
                 Text(stringResource(if (player.isHunter) R.string.choose_runner else R.string.choose_hunter))
+            }
+        } else if (canRequestCapture) {
+            OutlinedButton(
+                onClick = onCaptureRequest, enabled = !busy && !player.capturePending,
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
+                Text(stringResource(
+                    if (player.capturePending) R.string.capture_waiting else R.string.request_capture
+                ))
             }
         }
     }

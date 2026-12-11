@@ -19,15 +19,23 @@ internal data class RoundPlayer(
     val isMe: Boolean,
     val isHunter: Boolean,
     val caught: String?,
+    val caughtBy: String?,
+    val capturePending: Boolean,
     val ready: Boolean,
     val point: MapPoint?
 )
 
+internal data class CaptureRequest(val id: String, val hunter: String, val remainingMillis: Long)
+
 internal data class RoundState(
+    val number: Int,
     val isHost: Boolean,
     val isHunter: Boolean,
     val status: String,
     val winner: String,
+    val durationSeconds: Long?,
+    val huntJustStarted: Boolean,
+    val captureRequest: CaptureRequest?,
     val intervalMinutes: Int,
     val runnersSeeCountdown: Boolean,
     val huntStartsAt: Long?,
@@ -51,10 +59,16 @@ internal data class RoundState(
             fun deadline(field: String): Long? =
                 if (json.isNull(field)) null else now + json.optLong(field)
             return RoundState(
+                number = json.optInt("round", 1),
                 isHost = json.optBoolean("host"),
                 isHunter = json.optBoolean("hunter"),
                 status = json.optString("status"),
                 winner = json.optString("winner"),
+                durationSeconds = if (json.isNull("duration_seconds")) null else json.optLong("duration_seconds"),
+                huntJustStarted = json.optBoolean("hunt_just_started"),
+                captureRequest = json.optJSONObject("capture_request")?.let {
+                    CaptureRequest(it.getString("id"), it.getString("hunter"), it.getLong("remaining_ms"))
+                },
                 intervalMinutes = json.optInt("interval", 5),
                 runnersSeeCountdown = json.optBoolean("runners_see_countdown"),
                 huntStartsAt = deadline("hunt_start_ms"),
@@ -72,6 +86,8 @@ internal data class RoundState(
                         isMe = player.optBoolean("me"),
                         isHunter = player.optBoolean("hunter"),
                         caught = if (player.isNull("caught")) null else player.optString("caught"),
+                        caughtBy = if (player.isNull("caught_by")) null else player.optString("caught_by"),
+                        capturePending = player.optBoolean("capture_pending"),
                         ready = player.optBoolean("ready"),
                         point = player.point()
                     )
