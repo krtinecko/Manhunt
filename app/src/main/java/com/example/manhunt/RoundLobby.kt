@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +72,7 @@ internal fun RoundLobby(
     var missing by remember(session) { mutableStateOf(false) }
     var editing by rememberSaveable(session.code) { mutableStateOf(false) }
     var inviteOpen by rememberSaveable(session.code) { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable(session.code) { mutableStateOf(false) }
     var showConsent by rememberSaveable(session.code) { mutableStateOf(false) }
     var confirm by rememberSaveable(session.code) { mutableStateOf<String?>(null) }
     var pendingLocation by rememberSaveable(session.code) { mutableStateOf(false) }
@@ -87,6 +89,7 @@ internal fun RoundLobby(
             GameLocationService.stop(context, session.code)
             editing = false
             inviteOpen = false
+            settingsOpen = false
             showConsent = false
             pendingLocation = false
             confirm = null
@@ -102,7 +105,10 @@ internal fun RoundLobby(
                 GameNotifications.finished(context, session.code, next.number)
             }
         }
-        if (!next.waiting) editing = false
+        if (!next.waiting) {
+            editing = false
+            settingsOpen = false
+        }
     }
 
     fun act(operation: String, details: JSONObject = JSONObject()) {
@@ -260,9 +266,9 @@ internal fun RoundLobby(
                     stringResource(heading), style = MaterialTheme.typography.headlineLarge,
                     modifier = Modifier.semantics { heading() }
                 )
-                if (game?.waiting == true && !missing) {
+                if (game?.waiting == true && !missing && !game.isHost) {
                     Text(
-                        stringResource(if (game.isHost) R.string.lobby_host_status else R.string.waiting_for_host),
+                        stringResource(R.string.waiting_for_host),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -285,6 +291,18 @@ internal fun RoundLobby(
 
             val me = game.players.firstOrNull { it.isMe }
             val huntActive = game.playing && game.huntStartsAt == null
+            val roster: @Composable () -> Unit = {
+                RoundPlayers(
+                    game = game,
+                    busy = busy,
+                    canCapture = huntActive && game.isHunter && me?.caught == null,
+                    onCapture = { captureTargetId = it.id },
+                    onChangeRole = { player ->
+                        act("role", JSONObject().put("player_id", player.id)
+                            .put("role", if (player.isHunter) "runner" else "hunter"))
+                    }
+                )
+            }
             if (game.ended) {
                 LobbySection(stringResource(R.string.round_results)) {
                     val result = when (game.winner) {
@@ -324,16 +342,14 @@ internal fun RoundLobby(
             }
 
             if (game.waiting) {
-                LobbySection(stringResource(R.string.lobby_invitation)) {
-                    Text(
-                        session.code.chunked(4).joinToString("-"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    FilledTonalButton(onClick = { inviteOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.open_invitation))
-                    }
-                }
+                LobbyInvitation(session.code, onInvite = { inviteOpen = true })
+                LobbyZone(
+                    zone = game.zone,
+                    isHost = waitingHost,
+                    busy = busy,
+                    onEdit = { editing = true; error = null }
+                )
+                roster()
             }
 
             if (!game.ended && me?.caught == null) {
@@ -364,72 +380,7 @@ internal fun RoundLobby(
                 }) { Text(stringResource(R.string.open_phone_settings)) }
             }
 
-            LobbySection(stringResource(R.string.players_count, game.players.size)) {
-                if (game.waiting) {
-                    Text(
-                        stringResource(R.string.lobby_ready_count, game.players.count { it.ready }, game.players.size),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                game.players.forEachIndexed { index, player ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    LobbyPlayer(
-                        player = player, waiting = game.waiting, canAssign = waitingHost, busy = busy,
-                        canCapture = huntActive && game.isHunter && me?.caught == null &&
-                            !player.isHunter && player.caught == null,
-                        onCapture = { captureTargetId = player.id },
-                        onChangeRole = {
-                            act("role", JSONObject().put("player_id", player.id)
-                                .put("role", if (player.isHunter) "runner" else "hunter"))
-                        }
-                    )
-                }
-            }
-
-            if (waitingHost) {
-                LobbySection(stringResource(R.string.lobby_settings)) {
-                    OutlinedButton(
-                        onClick = { editing = true; error = null }, enabled = !busy, modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(if (game.zone.isEmpty()) R.string.draw_zone else R.string.change_zone)) }
-
-                    MinuteStepper(
-                        label = stringResource(R.string.head_start_setting, game.headStartMinutes),
-                        minutes = game.headStartMinutes,
-                        range = 1..10,
-                        enabled = !busy
-                    ) {
-                        act("head_start", JSONObject().put("minutes", it))
-                    }
-
-                    MinuteStepper(
-                        label = stringResource(R.string.reveal_frequency, game.intervalMinutes),
-                        minutes = game.intervalMinutes,
-                        range = 2..15,
-                        enabled = !busy
-                    ) {
-                        act("interval", JSONObject().put("minutes", it))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.runner_countdown_setting))
-                            Text(
-                                stringResource(R.string.runner_countdown_description),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        val switchLabel = stringResource(R.string.runner_countdown_setting)
-                        Switch(
-                            checked = game.runnersSeeCountdown,
-                            enabled = !busy,
-                            onCheckedChange = { act("runner_countdown", JSONObject().put("visible", it)) },
-                            modifier = Modifier.semantics { contentDescription = switchLabel }
-                        )
-                    }
-                }
-            }
+            if (!game.waiting) roster()
 
             if (game.playing && game.isHost) {
                 TextButton(onClick = { confirm = "finish" }, enabled = !busy) {
@@ -450,14 +401,33 @@ internal fun RoundLobby(
                         Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Button(
-                        onClick = { act("start", JSONObject().put("hunter_confirms", true)) },
-                        enabled = !busy && startHint == null,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
-                    ) { Text(stringResource(R.string.start_round)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { settingsOpen = true },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp)
+                        ) { Text(stringResource(R.string.lobby_settings)) }
+                        Button(
+                            onClick = { act("start", JSONObject().put("hunter_confirms", true)) },
+                            enabled = !busy && startHint == null,
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp)
+                        ) { Text(stringResource(R.string.start_round)) }
+                    }
                 }
             }
         }
+    }
+
+    if (settingsOpen && waitingHost) {
+        RoundSettings(
+            game = game,
+            busy = busy,
+            error = error,
+            onDismiss = { settingsOpen = false },
+            onHeadStart = { act("head_start", JSONObject().put("minutes", it)) },
+            onInterval = { act("interval", JSONObject().put("minutes", it)) },
+            onCountdown = { act("runner_countdown", JSONObject().put("visible", it)) }
+        )
     }
 
     if (inviteOpen && game?.waiting == true && !editing && !missing) {
@@ -534,6 +504,159 @@ internal fun RoundLobby(
 }
 
 @Composable
+private fun LobbyInvitation(code: String, onInvite: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TextButton(onClick = onInvite, modifier = Modifier.weight(1f, fill = false)) {
+            Text(stringResource(R.string.lobby_invite))
+        }
+        Text(
+            code.chunked(4).joinToString("-"),
+            modifier = Modifier.weight(2f),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun LobbyZone(zone: List<MapPoint>, isHost: Boolean, busy: Boolean, onEdit: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.lobby_zone), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).semantics { heading() }
+            )
+            if (isHost) {
+                FilledTonalButton(onClick = onEdit, enabled = !busy, modifier = Modifier.weight(1f, fill = false)) {
+                    Text(stringResource(if (zone.isEmpty()) R.string.draw_zone else R.string.change_zone))
+                }
+            }
+        }
+        if (zone.isEmpty()) {
+            Text(
+                stringResource(R.string.lobby_zone_empty),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
+            key(zone) {
+                RoundMap(
+                    zone = zone, players = emptyList(), onSelect = null,
+                    modifier = Modifier.height(230.dp), preview = true
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundPlayers(
+    game: RoundState,
+    busy: Boolean,
+    canCapture: Boolean,
+    onCapture: (RoundPlayer) -> Unit,
+    onChangeRole: (RoundPlayer) -> Unit
+) {
+    LobbySection(stringResource(R.string.players_count, game.players.size)) {
+        if (game.waiting) {
+            Text(
+                stringResource(R.string.lobby_ready_count, game.players.count { it.ready }, game.players.size),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge
+            )
+            val (hunters, runners) = game.players.partition { it.isHunter }
+            listOf(R.string.lobby_hunters to hunters, R.string.lobby_runners to runners).forEach { (label, team) ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    stringResource(label), style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.semantics { heading() }
+                )
+                if (team.isEmpty()) {
+                    Text(
+                        stringResource(R.string.lobby_empty_team), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                team.forEach { player ->
+                    LobbyPlayer(
+                        player = player, waiting = true, canAssign = game.isHost, busy = busy,
+                        canCapture = false, onCapture = {}, onChangeRole = { onChangeRole(player) }
+                    )
+                }
+            }
+        } else {
+            game.players.forEachIndexed { index, player ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                LobbyPlayer(
+                    player = player, waiting = false, canAssign = false, busy = busy,
+                    canCapture = canCapture && !player.isHunter && player.caught == null,
+                    onCapture = { onCapture(player) }, onChangeRole = {}
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundSettings(
+    game: RoundState,
+    busy: Boolean,
+    error: Int?,
+    onDismiss: () -> Unit,
+    onHeadStart: (Int) -> Unit,
+    onInterval: (Int) -> Unit,
+    onCountdown: (Boolean) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.lobby_settings)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                MinuteStepper(
+                    label = stringResource(R.string.head_start_setting, game.headStartMinutes),
+                    minutes = game.headStartMinutes, range = 1..10, enabled = !busy,
+                    onChange = onHeadStart
+                )
+                MinuteStepper(
+                    label = stringResource(R.string.reveal_frequency, game.intervalMinutes),
+                    minutes = game.intervalMinutes, range = 2..15, enabled = !busy,
+                    onChange = onInterval
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val switchLabel = stringResource(R.string.runner_countdown_setting)
+                    Column(Modifier.weight(1f)) {
+                        Text(switchLabel)
+                        Text(
+                            stringResource(R.string.runner_countdown_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = game.runnersSeeCountdown, enabled = !busy, onCheckedChange = onCountdown,
+                        modifier = Modifier.semantics { contentDescription = switchLabel }
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close_dialog)) } }
+    )
+}
+
+@Composable
 private fun MinuteStepper(
     label: String,
     minutes: Int,
@@ -600,7 +723,7 @@ private fun LobbyPlayer(
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
-            Text(
+            if (!waiting) Text(
                 role, style = MaterialTheme.typography.labelLarge,
                 color = if (player.isHunter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
             )

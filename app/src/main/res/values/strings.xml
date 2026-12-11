@@ -132,8 +132,13 @@
     <string name="choose_hunter">Zvolit lovcem</string>
     <string name="choose_runner">Zvolit štvancem</string>
     <string name="outside_notification">Vyřazení mimo herní zónu</string>
-    <string name="lobby_host_status">Připrav kolo jako hostitel</string>
     <string name="lobby_invitation">Pozvánka</string>
+    <string name="lobby_invite">Pozvat</string>
+    <string name="lobby_zone">Herní zóna</string>
+    <string name="lobby_zone_empty">Zóna zatím není nakreslená.</string>
+    <string name="lobby_hunters">Lovci</string>
+    <string name="lobby_runners">Štvanci</string>
+    <string name="lobby_empty_team">Zatím nikdo</string>
     <string name="lobby_location">Tvoje poloha</string>
     <string name="lobby_settings">Nastavení kola</string>
     <string name="lobby_ready_count">Připravená GPS u %1$d z %2$d hráčů</string>

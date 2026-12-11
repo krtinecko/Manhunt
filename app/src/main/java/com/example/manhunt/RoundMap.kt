@@ -64,7 +64,8 @@ internal fun RoundMap(
     players: List<RoundPlayer>,
     onSelect: ((MapPoint) -> Unit)?,
     modifier: Modifier = Modifier,
-    centerInitially: Boolean = false
+    centerInitially: Boolean = false,
+    preview: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -77,14 +78,17 @@ internal fun RoundMap(
     var locating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val manager = remember(context) { context.getSystemService(android.location.LocationManager::class.java) }
-    val map = remember(context) {
+    val map = remember(context, preview) {
         Configuration.getInstance().apply {
             userAgentValue = "Manhunt Android (https://github.com/krtinecko/Manhunt)"
             osmdroidBasePath = File(context.cacheDir, "osm")
             osmdroidTileCache = File(osmdroidBasePath, "tiles")
             tileDownloadThreads = 2
         }
-        MapView(context).apply {
+        object : MapView(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+                !preview && super.dispatchTouchEvent(event)
+        }.apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
@@ -178,10 +182,10 @@ internal fun RoundMap(
         })
     }
 
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).semantics { contentDescription = mapLabel }) {
         AndroidView(
             factory = { map },
-            modifier = Modifier.matchParentSize().semantics { contentDescription = mapLabel },
+            modifier = Modifier.matchParentSize(),
             update = {
                 map.overlays.clear()
                 map.overlays.add(editor)
@@ -225,7 +229,7 @@ internal fun RoundMap(
                 map.invalidate()
             }
         )
-        FilledTonalIconButton(
+        if (!preview) FilledTonalIconButton(
             onClick = {
                 if (!context.hasGameLocationPermission()) {
                     if (error == R.string.map_location_permission) settings.launch(applicationSettings(context))
